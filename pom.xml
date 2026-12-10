@@ -21,6 +21,7 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <sonar.sources>pom.xml,ml-dsa/rust/src,ml-dsa/rust/examples</sonar.sources>
     <sonar.tests>ml-dsa/rust/tests</sonar.tests>
     <maven.install.skip>true</maven.install.skip>
