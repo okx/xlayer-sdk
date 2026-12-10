@@ -80,6 +80,37 @@ fn main() -> Result<(), xlayer_slh_dsa::Error> {
 }
 ```
 
+### Sign and verify with a private key
+
+`examples/sign_verify.rs` wraps `slh-dsa` (pure FIPS 205, empty context) in
+two hex-based helpers you can copy into an application:
+
+```rust
+use xlayer_slh_dsa::{Error, Signature, SigningKey, VerifyingKey, MSG_LEN};
+
+/// Sign a 32-byte message with a hex private key (64-byte signing key).
+fn sign_with_private_key(private_key_hex: &str, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
+    Ok(SigningKey::from_hex(private_key_hex)?.sign(msg))
+}
+
+/// Verify a hex signature with a hex public key (same check as the precompile).
+fn verify_signature(public_key_hex: &str, msg: &[u8; MSG_LEN], signature_hex: &str) -> Result<bool, Error> {
+    let pk = VerifyingKey::from_hex(public_key_hex)?;
+    Ok(pk.verify(msg, &Signature::from_hex(signature_hex)?))
+}
+```
+
+The example also accepts the 48-byte key generation seed as the private key
+and doubles as a small CLI:
+
+```sh
+cargo run --example sign_verify                                  # in-memory demo
+cargo run --example sign_verify -- keygen sk.hex                 # private key -> sk.hex (0600), prints public key
+export SLH_DSA_PRIVATE_KEY="$(cat sk.hex)"                       # private key only via env var, never argv
+cargo run --example sign_verify -- sign <MSG_HEX_32> sig.hex     # writes signature hex
+cargo run --example sign_verify -- verify <PK_HEX> <MSG_HEX_32> sig.hex   # prints valid / invalid
+```
+
 ### eth_call
 
 The runnable example generates a keypair, signs, builds the calldata and writes
