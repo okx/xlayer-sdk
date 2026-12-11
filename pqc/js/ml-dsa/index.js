@@ -1,19 +1,18 @@
 /**
  * ML-DSA-65 (FIPS 204) SDK for the XLayer ML-DSA verifier precompile.
  *
- * WebAssembly build of the `xlayer-ml-dsa` Rust crate (`../../rust/ml-dsa`).
- * All cryptography runs in `libcrux-ml-dsa =0.0.12` (ML-DSA-65 only, portable
- * backend), the same version and code path as the chain-side precompile, so
- * keys, signatures and calldata are byte-for-byte identical to the Rust SDK.
- * The bindings are the Rust crate's `wasm` feature (`src/wasm.rs`), built into
- * `./pkg` by `npm run build:ml-dsa`; this module only adds WebAssembly
- * loading, input checks and hex helpers.
+ * JavaScript port of the `xlayer-ml-dsa` Rust crate (`../../rust/ml-dsa`), built
+ * on `@noble/post-quantum`. Keys, deterministic signatures and calldata are
+ * byte-for-byte identical to the Rust SDK and its `libcrux-ml-dsa` backend
+ * (the tests pin the Rust SDK's outputs and run the NIST ACVP and Wycheproof
+ * vectors).
  *
- * - `await init()` once before anything else.
- * - `keygenFromSeed` / `generate` create a keypair.
+ * - `keygenFromSeed` / `generate` create a keypair from the 32-byte FIPS 204
+ *   seed ξ.
  * - `sign` produces a 3309-byte signature over a message of any length using
  *   pure FIPS 204 `ML-DSA.Sign` with an empty context string and the hedged
- *   variant; `signDeterministic` is the deterministic variant (`rnd = 0^32`).
+ *   variant (fresh randomness per signature); `signDeterministic` is the
+ *   deterministic variant (`rnd = 0^32`).
  * - `verify` is pure FIPS 204 `ML-DSA.Verify` with an empty context string.
  * - `encodeVerifyInput` builds the precompile calldata `pk || sig || msg`,
  *   `estimateGas` returns its gas cost and `decodeOutput` reads the
@@ -25,56 +24,58 @@
  * @module xlayer-pqc/ml-dsa
  */
 
-import wasmInit, * as wasm from './pkg/xlayer_ml_dsa.js';
+import { shake256 } from '@noble/hashes/sha3.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
+import { randomBytes } from '@noble/post-quantum/utils.js';
 
+/** Length of the FIPS 204 key generation seed ξ (`ML-DSA.KeyGen_internal`). */
+export const SEED_LEN = 32;
 /** Length of an ML-DSA-65 public key `rho || t1`. */
 export const PK_LEN = 1952;
 /** Length of an ML-DSA-65 signing key `rho || K || tr || s1 || s2 || t0`. */
 export const SK_LEN = 4032;
 /** Length of an ML-DSA-65 signature. */
 export const SIG_LEN = 3309;
-/** Length of the FIPS 204 key generation seed ξ. */
-export const SEED_LEN = 32;
 /** Length of the precompile input with an empty message, `pk || sig`. */
 export const MIN_INPUT_LEN = PK_LEN + SIG_LEN;
 /** Length of the precompile output word. */
 export const OUTPUT_LEN = 32;
-/** Base gas charged by the precompile for every call. Not final. */
+
+/** Address of the XLayer ML-DSA verifier precompile, as a `0x`-prefixed hex string. */
+export const ML_DSA_PRECOMPILE_ADDRESS_HEX = '0x786c617965720000000000000000000000000100';
+/** Base gas charged by the precompile for every call. Not final; may change on chain. */
 export const BASE_GAS = 9000;
-/** Gas charged per 32-byte word of the message (rounded up). Not final. */
+/** Gas charged per 32-byte word of the message (rounded up). Not final; may change on chain. */
 export const GAS_PER_WORD = 6;
 
-/** Address of the XLayer ML-DSA-65 verifier precompile, as a `0x`-prefixed hex string. */
-export const ML_DSA_PRECOMPILE_ADDRESS_HEX = '0x786c617965720000000000000000000000000100';
+/** Length of the per-signature randomness `rnd`. */
+const RND_LEN = 32;
+/** Length of `rho`, the public matrix seed at the start of both keys. */
+const RHO_LEN = 32;
+/** Offset and length of `tr = SHAKE256(pk, 64)` inside the signing key. */
+const TR_OFFSET = 64;
+const TR_LEN = 64;
 
 /** Error codes carried by `MlDsaError#code`. */
 export const ErrorCode = Object.freeze({
   /** An input had the wrong number of bytes. */
   INVALID_LENGTH: 'INVALID_LENGTH',
-  /** Precompile input shorter than `pk || sig`. */
+  /** Precompile input shorter than `pk || sig` (the message may be empty). */
   INPUT_TOO_SHORT: 'INPUT_TOO_SHORT',
   /** An input had the wrong type (or a number was out of range). */
   INVALID_TYPE: 'INVALID_TYPE',
   /** A hex string contained non-hex characters or an odd number of digits. */
   INVALID_HEX: 'INVALID_HEX',
-  /** A signing key that does not belong to the given public key. */
+  /** A malformed signing key, or one whose `rho` / `tr` does not match its public key. */
   INCONSISTENT_SIGNING_KEY: 'INCONSISTENT_SIGNING_KEY',
-  /** ML-DSA signing failed (practically never happens). */
-  SIGNING_FAILED: 'SIGNING_FAILED',
   /** A precompile output word that is neither `0x..00` nor `0x..01`. */
   INVALID_OUTPUT: 'INVALID_OUTPUT',
-  /** The platform random number generator failed. */
-  RNG_FAILURE: 'RNG_FAILURE',
-  /** `init()` has not completed yet. */
-  NOT_INITIALIZED: 'NOT_INITIALIZED',
-  /** The signing key has been freed. */
-  INVALID_STATE: 'INVALID_STATE',
 });
 
 /**
  * Errors thrown by this SDK. Mirrors the Rust crate's `Error` enum; the
  * variant is in `code`. `INVALID_LENGTH` errors also carry `what`, `expected`
- * and `actual`, and `INPUT_TOO_SHORT` errors carry `min` and `actual`.
+ * and `actual`; `INPUT_TOO_SHORT` errors carry `min` and `actual`.
  */
 export class MlDsaError extends Error {
   /**
@@ -86,69 +87,19 @@ export class MlDsaError extends Error {
     super(message);
     this.name = 'MlDsaError';
     this.code = code;
-    for (const key of ['what', 'expected', 'actual', 'min']) {
-      if (details[key] !== undefined) this[key] = details[key];
-    }
+    if (details.what !== undefined) this.what = details.what;
+    if (details.expected !== undefined) this.expected = details.expected;
+    if (details.actual !== undefined) this.actual = details.actual;
+    if (details.min !== undefined) this.min = details.min;
   }
 }
-
-let ready = false;
-let loading;
 
 /**
- * Loads the WebAssembly module. Safe to call more than once; a failed load
- * can be retried.
- *
- * In Node the bundled `.wasm` file is read from disk; in browsers it is
- * fetched relative to this module. Pass `module` (bytes, a `Response`, a URL
- * or a `WebAssembly.Module`) to load it another way.
- * @param {BufferSource | WebAssembly.Module | Response | Promise<Response> | URL | string} [module]
- * @returns {Promise<void>}
+ * Pure (non-prehash) FIPS 204 with an empty context string, as the Rust SDK
+ * and the precompile use. The precompile only supports the empty context, so
+ * it is never exposed.
  */
-export function init(module) {
-  if (ready) return Promise.resolve();
-  if (!loading) {
-    loading = (async () => {
-      let source = module;
-      if (source === undefined && isNode()) {
-        const { readFile } = await import('node:fs/promises');
-        source = await readFile(new URL('./pkg/xlayer_ml_dsa_bg.wasm', import.meta.url));
-      }
-      await wasmInit(source === undefined ? undefined : { module_or_path: source });
-      ready = true;
-    })().catch((err) => {
-      loading = undefined;
-      throw err;
-    });
-  }
-  return loading;
-}
-
-function isNode() {
-  return typeof process !== 'undefined' && process.versions?.node != null;
-}
-
-/** Runs a WebAssembly call, rethrowing its errors as `MlDsaError`. */
-function call(fn) {
-  if (!ready) {
-    throw new MlDsaError(ErrorCode.NOT_INITIALIZED, 'xlayer-pqc/ml-dsa: call `await init()` first');
-  }
-  try {
-    return fn();
-  } catch (err) {
-    if (err instanceof Error && err.name === 'MlDsaError' && !(err instanceof MlDsaError)) {
-      throw new MlDsaError(err.code, err.message, err);
-    }
-    throw err;
-  }
-}
-
-function checkBytes(value, what) {
-  if (!(value instanceof Uint8Array)) {
-    throw new MlDsaError(ErrorCode.INVALID_TYPE, `${what} must be a Uint8Array`);
-  }
-  return value;
-}
+const EMPTY_CONTEXT = new Uint8Array(0);
 
 /** Address of the XLayer ML-DSA verifier precompile (20 bytes). Returns a fresh copy. */
 export function precompileAddress() {
@@ -156,264 +107,215 @@ export function precompileAddress() {
 }
 
 /**
- * An ML-DSA-65 signing key, held in WebAssembly memory together with its
- * public key. `free()` zeroizes it (as does `[Symbol.dispose]`, so `using`
- * works, and eventually the garbage collector). Its string, JSON and
- * `util.inspect` forms never contain key material.
- */
-export class SigningKey {
-  #inner;
-
-  /** @private Use `SigningKey.fromSeed`, `SigningKey.generate` or `SigningKey.fromBytes`. */
-  constructor(inner) {
-    if (!(inner instanceof wasm.SigningKey)) {
-      throw new MlDsaError(ErrorCode.INVALID_TYPE, 'use SigningKey.fromSeed / generate / fromBytes');
-    }
-    this.#inner = inner;
-  }
-
-  /**
-   * Derives the key from the 32-byte FIPS 204 seed ξ (`ML-DSA.KeyGen_internal`).
-   * Deterministic. The seed is secret; keep it as protected as the key.
-   * @param {Uint8Array} seed
-   * @returns {SigningKey}
-   */
-  static fromSeed(seed) {
-    checkBytes(seed, 'seed');
-    return new SigningKey(call(() => wasm.SigningKey.fromSeed(seed)));
-  }
-
-  /**
-   * A fresh key from the platform CSPRNG (`crypto.getRandomValues`).
-   * @returns {SigningKey}
-   */
-  static generate() {
-    return new SigningKey(call(() => wasm.SigningKey.generate()));
-  }
-
-  /**
-   * Imports a 4032-byte FIPS 204 signing key belonging to `publicKey`. An
-   * ML-DSA signing key does not contain its public key, so it must be
-   * supplied; the key's `rho` and `tr = SHAKE256(pk, 64)` must match it.
-   * Prefer storing the 32-byte seed.
-   * @param {Uint8Array} secretKey
-   * @param {Uint8Array} publicKey
-   * @returns {SigningKey}
-   */
-  static fromBytes(secretKey, publicKey) {
-    checkBytes(secretKey, 'signing key');
-    checkBytes(publicKey, 'public key');
-    return new SigningKey(call(() => wasm.SigningKey.fromBytes(secretKey, publicKey)));
-  }
-
-  #key() {
-    if (this.#inner === undefined) {
-      throw new MlDsaError(ErrorCode.INVALID_STATE, 'signing key has been freed');
-    }
-    return this.#inner;
-  }
-
-  /** The 1952-byte public key. */
-  get publicKey() {
-    return call(() => this.#key().publicKey());
-  }
-
-  /**
-   * The 4032-byte signing key. The returned copy is not zeroized by this SDK;
-   * call `.fill(0)` on it when done.
-   * @returns {Uint8Array}
-   */
-  toBytes() {
-    return call(() => this.#key().toBytes());
-  }
-
-  /**
-   * Hedged pure ML-DSA signature over `msg` (any length, empty context).
-   * @param {Uint8Array} msg
-   * @returns {Uint8Array} 3309-byte signature
-   */
-  sign(msg) {
-    checkBytes(msg, 'message');
-    return call(() => this.#key().sign(msg));
-  }
-
-  /**
-   * Deterministic pure ML-DSA signature (`rnd = 0^32`). Prefer `sign`.
-   * @param {Uint8Array} msg
-   * @returns {Uint8Array} 3309-byte signature
-   */
-  signDeterministic(msg) {
-    checkBytes(msg, 'message');
-    return call(() => this.#key().signDeterministic(msg));
-  }
-
-  /** Zeroizes and releases the key. Idempotent; further use throws `INVALID_STATE`. */
-  free() {
-    if (this.#inner !== undefined) {
-      this.#inner.free();
-      this.#inner = undefined;
-    }
-  }
-
-  toJSON() {
-    return { type: 'SigningKey' };
-  }
-
-  toString() {
-    return '[SigningKey]';
-  }
-
-  [Symbol.for('nodejs.util.inspect.custom')]() {
-    return this.toString();
-  }
-}
-
-if (typeof Symbol.dispose === 'symbol') {
-  SigningKey.prototype[Symbol.dispose] = SigningKey.prototype.free;
-}
-
-/**
- * Derives a keypair from the 32-byte seed ξ. Deterministic.
- * @param {Uint8Array} seed
- * @returns {{ signingKey: SigningKey, publicKey: Uint8Array }}
+ * Derives a keypair from the 32-byte FIPS 204 seed ξ
+ * (`ML-DSA.KeyGen_internal`). Deterministic: the same seed always yields the
+ * same keypair. The seed is secret; keep it as protected as the signing key.
+ * @param {Uint8Array} seed 32-byte seed
+ * @returns {{ secretKey: Uint8Array, publicKey: Uint8Array }} 4032-byte signing
+ *   key and 1952-byte public key
  * @throws {MlDsaError} `INVALID_TYPE` or `INVALID_LENGTH`
  */
 export function keygenFromSeed(seed) {
-  const signingKey = SigningKey.fromSeed(seed);
-  return { signingKey, publicKey: signingKey.publicKey };
+  checkBytes(seed, SEED_LEN, 'seed');
+  const { secretKey, publicKey } = ml_dsa65.keygen(seed);
+  return { secretKey, publicKey };
 }
 
 /**
- * Generates a fresh keypair from the platform CSPRNG.
- * @returns {{ signingKey: SigningKey, publicKey: Uint8Array }}
+ * Generates a fresh keypair from a seed drawn from the platform CSPRNG
+ * (`crypto.getRandomValues`).
+ * @returns {{ secretKey: Uint8Array, publicKey: Uint8Array }}
  */
 export function generate() {
-  const signingKey = SigningKey.generate();
-  return { signingKey, publicKey: signingKey.publicKey };
-}
-
-/**
- * Hedged pure ML-DSA signature; same as `signingKey.sign(msg)`.
- * @param {SigningKey} signingKey
- * @param {Uint8Array} msg message of any length
- * @returns {Uint8Array} 3309-byte signature
- */
-export function sign(signingKey, msg) {
-  return checkSigningKey(signingKey).sign(msg);
-}
-
-/**
- * Deterministic pure ML-DSA signature; same as `signingKey.signDeterministic(msg)`.
- * @param {SigningKey} signingKey
- * @param {Uint8Array} msg message of any length
- * @returns {Uint8Array} 3309-byte signature
- */
-export function signDeterministic(signingKey, msg) {
-  return checkSigningKey(signingKey).signDeterministic(msg);
-}
-
-function checkSigningKey(signingKey) {
-  if (!(signingKey instanceof SigningKey)) {
-    throw new MlDsaError(ErrorCode.INVALID_TYPE, 'signingKey must be a SigningKey');
+  const seed = randomBytes(SEED_LEN);
+  try {
+    return keygenFromSeed(seed);
+  } finally {
+    seed.fill(0);
   }
-  return signingKey;
+}
+
+/**
+ * Returns the public key of a signing key. An ML-DSA signing key does not
+ * contain its public key, so it is recomputed from `rho`, `s1` and `s2`, and
+ * the key's `rho` and `tr = SHAKE256(pk, 64)` must match it (the Rust SDK's
+ * `SigningKey::from_bytes` check).
+ * @param {Uint8Array} secretKey 4032-byte signing key
+ * @returns {Uint8Array} 1952-byte public key
+ * @throws {MlDsaError} `INVALID_TYPE`, `INVALID_LENGTH` or `INCONSISTENT_SIGNING_KEY`
+ */
+export function getPublicKey(secretKey) {
+  checkBytes(secretKey, SK_LEN, 'signing key');
+  let publicKey;
+  try {
+    publicKey = ml_dsa65.getPublicKey(secretKey);
+  } catch {
+    // noble rejects keys whose s1 / s2 coefficients are out of range.
+    throw inconsistentSigningKey('malformed signing key');
+  }
+  const tr = shake256(publicKey, { dkLen: TR_LEN });
+  const ok =
+    equalBytes(secretKey.subarray(0, RHO_LEN), publicKey.subarray(0, RHO_LEN)) &&
+    equalBytes(secretKey.subarray(TR_OFFSET, TR_OFFSET + TR_LEN), tr);
+  if (!ok) throw inconsistentSigningKey('invalid signing key: it does not match its public key');
+  return publicKey;
+}
+
+/**
+ * Signs a message of any length with pure FIPS 204 `ML-DSA.Sign`, an empty
+ * context string and the hedged variant (`rnd` drawn from the platform
+ * CSPRNG). Signatures differ between calls but all verify. Matches the Rust
+ * SDK's `sign`.
+ * The argument order follows the Rust SDK (`sign(sk, msg)`), not noble's
+ * `sign(msg, sk)`.
+ * @param {Uint8Array} secretKey 4032-byte signing key
+ * @param {Uint8Array} msg message of any length (usually a 32-byte digest)
+ * @returns {Uint8Array} 3309-byte signature
+ * @throws {MlDsaError} `INVALID_TYPE`, `INVALID_LENGTH` or `INCONSISTENT_SIGNING_KEY`
+ */
+export function sign(secretKey, msg) {
+  getPublicKey(secretKey);
+  checkBytes(msg, undefined, 'message');
+  const rnd = randomBytes(RND_LEN);
+  try {
+    return ml_dsa65.sign(msg, secretKey, { context: EMPTY_CONTEXT, extraEntropy: rnd });
+  } finally {
+    rnd.fill(0);
+  }
+}
+
+/**
+ * Signs a message of any length with pure FIPS 204 `ML-DSA.Sign`, an empty
+ * context string and the deterministic variant (`rnd = 0^32`). The same key
+ * and message always give the same signature, byte-for-byte identical to the
+ * Rust SDK's `sign_deterministic`; prefer `sign` in production.
+ * @param {Uint8Array} secretKey 4032-byte signing key
+ * @param {Uint8Array} msg message of any length
+ * @returns {Uint8Array} 3309-byte signature
+ * @throws {MlDsaError} `INVALID_TYPE`, `INVALID_LENGTH` or `INCONSISTENT_SIGNING_KEY`
+ */
+export function signDeterministic(secretKey, msg) {
+  getPublicKey(secretKey);
+  checkBytes(msg, undefined, 'message');
+  return ml_dsa65.sign(msg, secretKey, { context: EMPTY_CONTEXT, extraEntropy: false });
 }
 
 /**
  * Verifies a signature with pure FIPS 204 `ML-DSA.Verify` and an empty
- * context string, matching the precompile. Malformed signatures (bad hint
- * encoding, norm violations) return `false`.
+ * context string, matching the XLayer precompile. Malformed signatures (bad
+ * hint encoding, norm violations) return `false`.
  * @param {Uint8Array} publicKey 1952-byte public key
  * @param {Uint8Array} msg message of any length
  * @param {Uint8Array} sig 3309-byte signature
- * @returns {boolean}
- * @throws {MlDsaError} `INVALID_TYPE` or `INVALID_LENGTH`
+ * @returns {boolean} `true` if the signature is valid
+ * @throws {MlDsaError} `INVALID_TYPE` or `INVALID_LENGTH` for malformed inputs
  */
 export function verify(publicKey, msg, sig) {
-  checkBytes(publicKey, 'public key');
-  checkBytes(msg, 'message');
-  checkBytes(sig, 'signature');
-  return call(() => wasm.verify(publicKey, msg, sig));
+  checkBytes(publicKey, PK_LEN, 'public key');
+  checkBytes(msg, undefined, 'message');
+  checkBytes(sig, SIG_LEN, 'signature');
+  try {
+    return ml_dsa65.verify(sig, msg, publicKey, { context: EMPTY_CONTEXT });
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Builds the precompile calldata `pk(1952) || sig(3309) || msg`
- * (`MIN_INPUT_LEN + msg.length` bytes). Note the field order differs from the
- * SLH-DSA precompile (`pk || msg || sig`).
- * @param {Uint8Array} publicKey
- * @param {Uint8Array} sig
- * @param {Uint8Array} msg
- * @returns {Uint8Array}
+ * (`MIN_INPUT_LEN + msg.length` bytes). Note the field order differs from
+ * the SLH-DSA precompile (`pk || msg || sig`).
+ * @param {Uint8Array} publicKey 1952-byte public key
+ * @param {Uint8Array} sig 3309-byte signature
+ * @param {Uint8Array} msg message of any length
+ * @returns {Uint8Array} calldata
  * @throws {MlDsaError} `INVALID_TYPE` or `INVALID_LENGTH`
  */
 export function encodeVerifyInput(publicKey, sig, msg) {
-  checkBytes(publicKey, 'public key');
-  checkBytes(sig, 'signature');
-  checkBytes(msg, 'message');
-  return call(() => wasm.encodeVerifyInput(publicKey, sig, msg));
+  checkBytes(publicKey, PK_LEN, 'public key');
+  checkBytes(sig, SIG_LEN, 'signature');
+  checkBytes(msg, undefined, 'message');
+  const input = new Uint8Array(MIN_INPUT_LEN + msg.length);
+  input.set(publicKey, 0);
+  input.set(sig, PK_LEN);
+  input.set(msg, MIN_INPUT_LEN);
+  return input;
 }
 
 /**
- * Splits precompile calldata into its parts (copies, not views).
- * @param {Uint8Array} input
+ * Splits precompile calldata back into its parts (copies, not views).
+ * @param {Uint8Array} input calldata, at least `MIN_INPUT_LEN` bytes
  * @returns {{ publicKey: Uint8Array, signature: Uint8Array, message: Uint8Array }}
  * @throws {MlDsaError} `INVALID_TYPE` or `INPUT_TOO_SHORT`
  */
 export function decodeVerifyInput(input) {
-  checkBytes(input, 'precompile input');
-  return call(() => wasm.decodeVerifyInput(input));
+  checkInput(input);
+  return {
+    publicKey: input.slice(0, PK_LEN),
+    signature: input.slice(PK_LEN, MIN_INPUT_LEN),
+    message: input.slice(MIN_INPUT_LEN),
+  };
 }
 
 /**
  * Verifies precompile calldata locally, mirroring the on-chain check.
- * @param {Uint8Array} input
+ * @param {Uint8Array} input calldata
  * @returns {boolean}
  * @throws {MlDsaError} `INVALID_TYPE` or `INPUT_TOO_SHORT`
  */
 export function verifyInput(input) {
-  checkBytes(input, 'precompile input');
-  return call(() => wasm.verifyInput(input));
+  const { publicKey, signature, message } = decodeVerifyInput(input);
+  return verify(publicKey, message, signature);
 }
 
 /**
  * Gas the precompile charges for a message of `msgLen` bytes:
- * `BASE_GAS + GAS_PER_WORD * ceil(msgLen / 32)`. The schedule is not final.
- * @param {number} msgLen integer in `[0, 2^32 - 1]`
+ * `BASE_GAS + GAS_PER_WORD * ceil(msgLen / 32)`. A 32-byte digest costs 9006
+ * and an empty message 9000. The schedule is not final; treat the result as
+ * an estimate.
+ * @param {number} msgLen non-negative safe integer
  * @returns {number}
  * @throws {MlDsaError} `INVALID_TYPE`
  */
 export function estimateGas(msgLen) {
-  if (!Number.isSafeInteger(msgLen) || msgLen < 0 || msgLen > 0xffffffff) {
-    throw new MlDsaError(ErrorCode.INVALID_TYPE, 'msgLen must be an integer in [0, 2^32 - 1]');
+  if (!Number.isSafeInteger(msgLen) || msgLen < 0) {
+    throw new MlDsaError(ErrorCode.INVALID_TYPE, 'msgLen must be a non-negative safe integer');
   }
-  return call(() => wasm.estimateGas(msgLen));
+  return BASE_GAS + GAS_PER_WORD * Math.ceil(msgLen / 32);
 }
 
 /**
  * Encodes a verification result as the precompile's 32-byte output word.
  * @param {boolean} valid
- * @returns {Uint8Array}
+ * @returns {Uint8Array} 32-byte word, `0x..01` or `0x..00`
  */
 export function encodeOutput(valid) {
   if (typeof valid !== 'boolean') {
     throw new MlDsaError(ErrorCode.INVALID_TYPE, 'valid must be a boolean');
   }
-  return call(() => wasm.encodeOutput(valid));
+  const word = new Uint8Array(OUTPUT_LEN);
+  word[OUTPUT_LEN - 1] = valid ? 1 : 0;
+  return word;
 }
 
 /**
  * Decodes the precompile's 32-byte output word: `0x..01` is `true`, `0x..00`
  * is `false`. Accepts raw bytes or the hex `result` string of an `eth_call`.
- * @param {Uint8Array | string} output
+ * @param {Uint8Array | string} output 32-byte word or its hex encoding
  * @returns {boolean}
- * @throws {MlDsaError} `INVALID_LENGTH` (e.g. the empty `0x` of a failed
- *   call), `INVALID_HEX`, `INVALID_TYPE` or `INVALID_OUTPUT`
+ * @throws {MlDsaError} `INVALID_LENGTH` if not exactly 32 bytes (e.g. the
+ *   empty `0x` result of a failed call), `INVALID_HEX`, `INVALID_TYPE`, or
+ *   `INVALID_OUTPUT` for any other 32-byte value
  */
 export function decodeOutput(output) {
-  const word =
-    typeof output === 'string' ? fromHex(output, undefined, 'precompile output') : output;
-  checkBytes(word, 'precompile output');
-  return call(() => wasm.decodeOutput(word));
+  const word = typeof output === 'string' ? fromHex(output, undefined, 'precompile output') : output;
+  checkBytes(word, OUTPUT_LEN, 'precompile output');
+  for (let i = 0; i < OUTPUT_LEN - 1; i++) {
+    if (word[i] !== 0) throw invalidOutput();
+  }
+  if (word[OUTPUT_LEN - 1] === 1) return true;
+  if (word[OUTPUT_LEN - 1] === 0) return false;
+  throw invalidOutput();
 }
 
 /**
@@ -423,18 +325,9 @@ export function decodeOutput(output) {
  * @throws {MlDsaError} `INVALID_TYPE` or `INPUT_TOO_SHORT`
  */
 export function ethCallRequest(input) {
-  checkBytes(input, 'precompile input');
-  if (input.length < MIN_INPUT_LEN) {
-    throw new MlDsaError(
-      ErrorCode.INPUT_TOO_SHORT,
-      `precompile input too short: expected at least ${MIN_INPUT_LEN} bytes, got ${input.length}`,
-      { min: MIN_INPUT_LEN, actual: input.length },
-    );
-  }
+  checkInput(input);
   return { to: ML_DSA_PRECOMPILE_ADDRESS_HEX, data: toHex(input) };
 }
-
-const HEX_DIGITS = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 
 /**
  * Encodes bytes as `0x`-prefixed lowercase hex.
@@ -443,7 +336,7 @@ const HEX_DIGITS = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart
  * @throws {MlDsaError} `INVALID_TYPE`
  */
 export function toHex(bytes) {
-  checkBytes(bytes, 'bytes');
+  checkBytes(bytes, undefined, 'bytes');
   let out = '0x';
   for (const b of bytes) out += HEX_DIGITS[b];
   return out;
@@ -466,15 +359,63 @@ export function fromHex(hex, expectedLen, what = 'hex input') {
     throw new MlDsaError(ErrorCode.INVALID_HEX, 'invalid hex encoding');
   }
   if (expectedLen !== undefined && s.length / 2 !== expectedLen) {
-    throw new MlDsaError(
-      ErrorCode.INVALID_LENGTH,
-      `invalid ${what} length: expected ${expectedLen} bytes, got ${s.length / 2}`,
-      { what, expected: expectedLen, actual: s.length / 2 },
-    );
+    throw invalidLength(what, expectedLen, s.length / 2);
   }
   const out = new Uint8Array(s.length / 2);
   for (let i = 0; i < out.length; i++) {
     out[i] = Number.parseInt(s.slice(2 * i, 2 * i + 2), 16);
   }
   return out;
+}
+
+const HEX_DIGITS = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+
+function invalidLength(what, expected, actual) {
+  return new MlDsaError(
+    ErrorCode.INVALID_LENGTH,
+    `invalid ${what} length: expected ${expected} bytes, got ${actual}`,
+    { what, expected, actual },
+  );
+}
+
+function invalidOutput() {
+  return new MlDsaError(ErrorCode.INVALID_OUTPUT, 'invalid precompile output word');
+}
+
+function inconsistentSigningKey(message) {
+  return new MlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY, message);
+}
+
+/**
+ * @param {unknown} value
+ * @param {number | undefined} len required length, or `undefined` for any
+ * @param {string} what
+ */
+function checkBytes(value, len, what) {
+  if (!(value instanceof Uint8Array)) {
+    throw new MlDsaError(ErrorCode.INVALID_TYPE, `${what} must be a Uint8Array`);
+  }
+  if (len !== undefined && value.length !== len) {
+    throw invalidLength(what, len, value.length);
+  }
+}
+
+/** Precompile input: a `Uint8Array` of at least `MIN_INPUT_LEN` bytes. */
+function checkInput(input) {
+  checkBytes(input, undefined, 'precompile input');
+  if (input.length < MIN_INPUT_LEN) {
+    throw new MlDsaError(
+      ErrorCode.INPUT_TOO_SHORT,
+      `precompile input too short: expected at least ${MIN_INPUT_LEN} bytes, got ${input.length}`,
+      { min: MIN_INPUT_LEN, actual: input.length },
+    );
+  }
+}
+
+/** Constant-time comparison of two equal-length byte arrays. */
+function equalBytes(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }

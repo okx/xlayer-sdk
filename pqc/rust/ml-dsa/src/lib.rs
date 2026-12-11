@@ -39,8 +39,6 @@
 
 mod error;
 mod precompile;
-#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-mod wasm;
 
 use core::fmt;
 

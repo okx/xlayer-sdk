@@ -26,7 +26,7 @@ xlayer-sdk/
 │   │   └── ml-dsa/          #     crate xlayer-ml-dsa:  ML-DSA-65 (FIPS 204)
 │   └── js/                  #   npm package xlayer-pqc
 │       ├── slh-dsa/         #     entry point xlayer-pqc/slh-dsa
-│       └── ml-dsa/          #     entry point xlayer-pqc/ml-dsa (WebAssembly build of rust/ml-dsa)
+│       └── ml-dsa/          #     entry point xlayer-pqc/ml-dsa
 ├── .okone-cicd/compile/     # CI build script: deploys address/java with Maven
 ├── build_java.sh            # Same as above, for running locally
 └── pom.xml                  # CI-only root POM for the Sonar scan; builds nothing
@@ -67,5 +67,5 @@ Run commands inside the SDK's own directory:
 | SDK | Directory | Test |
 |---|---|---|
 | PQC Rust | `pqc/rust` | `cargo test --workspace --release` (Rust 1.94+) |
-| PQC JS | `pqc/js` | `npm ci && npm run build:ml-dsa && npm test` (Node.js 20.19+; the ML-DSA build needs Rust 1.94+ and `wasm-bindgen-cli`, `npm run test:slh-dsa` does not) |
+| PQC JS | `pqc/js` | `npm ci && npm test` (Node.js 20.19+) |
 | Address | `address/<lang>` | see `address/<lang>/README.md` |

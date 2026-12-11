@@ -15,20 +15,14 @@
   },
   "files": [
     "slh-dsa/",
-    "ml-dsa/index.js",
-    "ml-dsa/index.d.ts",
-    "ml-dsa/pkg/xlayer_ml_dsa.js",
-    "ml-dsa/pkg/xlayer_ml_dsa_bg.wasm",
+    "ml-dsa/",
     "README.md"
   ],
   "engines": {
     "node": ">=20.19.0"
   },
   "scripts": {
-    "build:ml-dsa": "sh scripts/build-ml-dsa.sh",
-    "test": "node --test test/slh-dsa.test.js test/ml-dsa.test.js test/exports.test.js",
-    "test:slh-dsa": "node --test test/slh-dsa.test.js",
-    "prepack": "npm run build:ml-dsa"
+    "test": "node --test test/slh-dsa.test.js test/ml-dsa.test.js test/exports.test.js"
   },
   "keywords": [
     "xlayer",
@@ -37,11 +31,11 @@
     "fips205",
     "signature",
     "ml-dsa",
-    "fips204",
-    "wasm"
+    "fips204"
   ],
   "license": "MIT OR Apache-2.0",
   "dependencies": {
+    "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1"
   }
 }

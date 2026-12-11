@@ -11,4 +11,3 @@ address/java/target
 pqc/rust/target
 pqc/rust/*/target
 pqc/js/node_modules
-pqc/js/ml-dsa/pkg

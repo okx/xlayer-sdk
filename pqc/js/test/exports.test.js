@@ -1,5 +1,5 @@
 // Package entry points: consumers import `xlayer-pqc/slh-dsa` and
-// `xlayer-pqc/ml-dsa`, never file paths. ML-DSA needs `npm run build:ml-dsa`.
+// `xlayer-pqc/ml-dsa`, never file paths.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

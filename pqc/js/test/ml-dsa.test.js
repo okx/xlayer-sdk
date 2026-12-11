@@ -1,6 +1,5 @@
 // Tests for xlayer-pqc/ml-dsa; mirrors ../../rust/ml-dsa/tests/{sdk,kat}.rs.
 //
-// Needs the WebAssembly build: `npm run build:ml-dsa`.
 // All seeds in this file are TEST-ONLY fixtures, never use them for real keys.
 //
 // The known-answer vectors are PUBLIC TEST VECTORS — NOT SECRETS, shared with
@@ -9,13 +8,15 @@
 // mldsa_65_verify_test; each file records its source URL and the SHA-256 of
 // the original download). The SDK only exposes pure ML-DSA with an empty
 // context (what the precompile verifies): empty-context vectors must give the
-// expected result, and every signature made with a non-empty context must be
-// rejected.
+// expected result through the SDK, and every signature made with a non-empty
+// context must be rejected by it.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { before, describe, test } from 'node:test';
-import { inspect } from 'node:util';
+import { describe, test } from 'node:test';
+
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
 import * as sdk from '../ml-dsa/index.js';
 import {
@@ -30,7 +31,7 @@ import {
   fromHex,
   GAS_PER_WORD,
   generate,
-  init,
+  getPublicKey,
   keygenFromSeed,
   MIN_INPUT_LEN,
   ML_DSA_PRECOMPILE_ADDRESS_HEX,
@@ -42,83 +43,45 @@ import {
   SIG_LEN,
   sign,
   signDeterministic,
-  SigningKey,
   SK_LEN,
   toHex,
   verify,
   verifyInput,
 } from '../ml-dsa/index.js';
-import { constants as wasmConstants } from '../ml-dsa/pkg/xlayer_ml_dsa.js';
 
 /** TEST-ONLY seed: bytes 0x00..0x1f. */
 const testSeed = () => Uint8Array.from({ length: SEED_LEN }, (_, i) => i);
 /** TEST-ONLY message: bytes 0xa0..0xbf (a 32-byte "digest"). */
 const testMsg = () => Uint8Array.from({ length: 32 }, (_, i) => 0xa0 + i);
 
-let f;
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+const { secretKey: SK, publicKey: PK } = keygenFromSeed(testSeed());
+const SIG = signDeterministic(SK, testMsg());
 
 function mlDsaError(code, extra = {}) {
   return (err) => {
     assert.ok(err instanceof MlDsaError, String(err));
+    assert.equal(err.name, 'MlDsaError');
     assert.equal(err.code, code);
     for (const [k, v] of Object.entries(extra)) assert.equal(err[k], v, k);
     return true;
   };
 }
 
-const load = (name) =>
-  JSON.parse(readFileSync(new URL(`../../rust/ml-dsa/tests/vectors/${name}`, import.meta.url), 'utf8'));
-
-const notReady = (err) => err instanceof MlDsaError && err.code === ErrorCode.NOT_INITIALIZED;
-
-// Runs first: nothing has loaded the WebAssembly yet (node --test runs each
-// file in its own process).
-describe('before init()', () => {
-  test('calls before init() throw NOT_INITIALIZED', () => {
-    assert.throws(() => keygenFromSeed(new Uint8Array(32)), notReady);
-    assert.throws(() => SigningKey.generate(), notReady);
-    assert.throws(() => verify(new Uint8Array(1952), new Uint8Array(), new Uint8Array(3309)), notReady);
-    assert.throws(() => estimateGas(32), notReady);
-  });
-
-  test('a failed init() can be retried', async () => {
-    await assert.rejects(init(new Uint8Array([0, 1, 2, 3])));
-    assert.throws(() => estimateGas(32), notReady);
-  });
-
-  test('init() loads the bundled wasm in Node and is idempotent', async () => {
-    // Both calls share one load; explicit bytes are covered by the failed-load test above.
-    await Promise.all([init(), init()]);
-    await init();
-    assert.equal(estimateGas(32), 9006);
-    assert.equal(keygenFromSeed(new Uint8Array(32)).publicKey.length, 1952);
-  });
-});
-
 describe('SDK behaviour', () => {
-  before(async () => {
-    await init();
-    await init(); // idempotent
-    const { signingKey, publicKey } = keygenFromSeed(testSeed());
-    f = { sk: signingKey, pk: publicKey, sig: signDeterministic(signingKey, testMsg()) };
-  });
-
-  test('constants match the Rust SDK', () => {
-    assert.deepEqual(wasmConstants(), {
-      PK_LEN,
-      SK_LEN,
-      SIG_LEN,
-      SEED_LEN,
-      MIN_INPUT_LEN,
-      OUTPUT_LEN,
-      BASE_GAS,
-      GAS_PER_WORD,
-      ML_DSA_PRECOMPILE_ADDRESS: ML_DSA_PRECOMPILE_ADDRESS_HEX,
-    });
+  test('constants', () => {
     assert.deepEqual(
       [PK_LEN, SK_LEN, SIG_LEN, SEED_LEN, MIN_INPUT_LEN, OUTPUT_LEN, BASE_GAS, GAS_PER_WORD],
       [1952, 4032, 3309, 32, 5261, 32, 9000, 6],
     );
+    assert.deepEqual(ml_dsa65.lengths, {
+      secretKey: SK_LEN,
+      publicKey: PK_LEN,
+      seed: SEED_LEN,
+      signature: SIG_LEN,
+      signRand: 32,
+    });
     assert.equal(ML_DSA_PRECOMPILE_ADDRESS_HEX, '0x786c617965720000000000000000000000000100');
     const addr = precompileAddress();
     assert.equal(addr.length, 20);
@@ -127,19 +90,32 @@ describe('SDK behaviour', () => {
     assert.equal(precompileAddress()[0], 0x78, 'fresh copy');
   });
 
+  test('matches the Rust SDK byte for byte', () => {
+    // SHA-256 of the Rust SDK's outputs (xlayer-ml-dsa, libcrux-ml-dsa =0.0.12)
+    // for the TEST-ONLY seed: keygen_from_seed, then sign_deterministic over
+    // 0xa0..0xbf and over (i * 7) & 0xff for i in 0..100. Self-generated
+    // regression values, not NIST vectors.
+    assert.equal(sha256(PK), 'd666806e11cee19a7c989f7445f90dd419cf4d2d51db8c0fdb4c0f0a542238c9');
+    assert.equal(sha256(SIG), 'bde8672aa41859419623f97f3e7fef718d6a36ce6c76d625a9b2ebc69b18a187');
+    const m100 = Uint8Array.from({ length: 100 }, (_, i) => (i * 7) & 0xff);
+    assert.equal(
+      sha256(signDeterministic(SK, m100)),
+      '0c06701e8c804ccca7797f41c2eb462da4de43cd6163c78a6c1fbaf6be85c193',
+    );
+  });
+
   test('keygen is deterministic', () => {
     const a = keygenFromSeed(testSeed());
-    const b = keygenFromSeed(testSeed());
-    assert.deepEqual(a.publicKey, b.publicKey);
-    assert.deepEqual(a.signingKey.toBytes(), b.signingKey.toBytes());
-    assert.deepEqual(a.publicKey, f.pk);
-    assert.equal(a.publicKey.length, PK_LEN);
-    assert.equal(a.signingKey.toBytes().length, SK_LEN);
+    assert.deepEqual(a.publicKey, PK);
+    assert.deepEqual(a.secretKey, SK);
+    assert.equal(PK.length, PK_LEN);
+    assert.equal(SK.length, SK_LEN);
     // FIPS 204: PK and SK both start with rho.
-    assert.deepEqual(a.signingKey.toBytes().subarray(0, 32), a.publicKey.subarray(0, 32));
+    assert.deepEqual(SK.subarray(0, 32), PK.subarray(0, 32));
+    assert.deepEqual(getPublicKey(SK), PK);
     const other = testSeed();
     other[0] ^= 1;
-    assert.notDeepEqual(keygenFromSeed(other).publicKey, f.pk);
+    assert.notDeepEqual(keygenFromSeed(other).publicKey, PK);
   });
 
   test('keygen rejects a wrong seed length', () => {
@@ -155,138 +131,134 @@ describe('SDK behaviour', () => {
     const a = generate();
     const b = generate();
     assert.notDeepEqual(a.publicKey, b.publicKey);
-    assert.deepEqual(a.signingKey.publicKey, a.publicKey);
-    assert.notDeepEqual(SigningKey.generate().publicKey, a.publicKey);
+    assert.deepEqual(getPublicKey(a.secretKey), a.publicKey);
   });
 
   test('sign / verify round trip for any message length', () => {
-    assert.equal(f.sig.length, SIG_LEN);
-    assert.ok(verify(f.pk, testMsg(), f.sig));
+    assert.equal(SIG.length, SIG_LEN);
+    assert.ok(verify(PK, testMsg(), SIG));
     for (const len of [0, 1, 31, 32, 33, 1000, 4096]) {
       const msg = Uint8Array.from({ length: len }, (_, i) => (i * 7) & 0xff);
-      const hedged = sign(f.sk, msg);
-      const det = f.sk.signDeterministic(msg);
-      assert.ok(verify(f.pk, msg, hedged), `hedged ${len}`);
-      assert.ok(verify(f.pk, msg, det), `deterministic ${len}`);
+      const hedged = sign(SK, msg);
+      const det = signDeterministic(SK, msg);
+      assert.ok(verify(PK, msg, hedged), `hedged ${len}`);
+      assert.ok(verify(PK, msg, det), `deterministic ${len}`);
       const longer = new Uint8Array(len + 1);
       longer.set(msg);
-      assert.equal(verify(f.pk, longer, det), false, `appended ${len}`);
+      assert.equal(verify(PK, longer, det), false, `appended ${len}`);
     }
   });
 
   test('deterministic signing is reproducible', () => {
-    assert.deepEqual(f.sk.signDeterministic(testMsg()), f.sig);
-    const { signingKey } = keygenFromSeed(testSeed());
-    assert.deepEqual(signDeterministic(signingKey, testMsg()), f.sig);
+    assert.deepEqual(signDeterministic(SK, testMsg()), SIG);
+    assert.deepEqual(signDeterministic(keygenFromSeed(testSeed()).secretKey, testMsg()), SIG);
   });
 
   test('hedged signatures differ and all verify', () => {
-    const s1 = f.sk.sign(testMsg());
-    const s2 = sign(f.sk, testMsg());
+    const s1 = sign(SK, testMsg());
+    const s2 = sign(SK, testMsg());
     assert.notDeepEqual(s1, s2);
-    assert.notDeepEqual(s1, f.sig);
-    assert.ok(verify(f.pk, testMsg(), s1));
-    assert.ok(verify(f.pk, testMsg(), s2));
+    assert.notDeepEqual(s1, SIG);
+    assert.ok(verify(PK, testMsg(), s1));
+    assert.ok(verify(PK, testMsg(), s2));
+  });
+
+  test('pure ML-DSA with an empty context, like the precompile', () => {
+    const ctx = { context: new Uint8Array(0) };
+    assert.deepEqual(ml_dsa65.sign(testMsg(), SK, { ...ctx, extraEntropy: false }), SIG);
+    assert.ok(ml_dsa65.verify(SIG, testMsg(), PK, ctx));
+    // A signature made with any other context must not verify.
+    const withCtx = ml_dsa65.sign(testMsg(), SK, { context: new TextEncoder().encode('xlayer') });
+    assert.equal(verify(PK, testMsg(), withCtx), false);
   });
 
   test('tampering fails', () => {
     for (const [i, bit] of [[0, 0], [15, 3], [31, 7]]) {
       const msg = testMsg();
       msg[i] ^= 1 << bit;
-      assert.equal(verify(f.pk, msg, f.sig), false);
+      assert.equal(verify(PK, msg, SIG), false);
     }
     // Commitment hash c~, response z and hint h.
     for (const pos of [0, 47, 48, 1000, 3000, SIG_LEN - 62, SIG_LEN - 1]) {
-      const sig = f.sig.slice();
+      const sig = SIG.slice();
       sig[pos] ^= 1;
-      assert.equal(verify(f.pk, testMsg(), sig), false, `sig flip ${pos}`);
+      assert.equal(verify(PK, testMsg(), sig), false, `sig flip ${pos}`);
     }
     for (const pos of [0, 31, 32, 1000, PK_LEN - 1]) {
-      const pk = f.pk.slice();
+      const pk = PK.slice();
       pk[pos] ^= 0x80;
-      assert.equal(verify(pk, testMsg(), f.sig), false, `pk flip ${pos}`);
+      assert.equal(verify(pk, testMsg(), SIG), false, `pk flip ${pos}`);
     }
     const otherPk = keygenFromSeed(new Uint8Array(32).fill(0x55)).publicKey;
-    assert.equal(verify(otherPk, testMsg(), f.sig), false);
+    assert.equal(verify(otherPk, testMsg(), SIG), false);
   });
 
-  test('malformed signatures are invalid, not a crash', () => {
-    const sig = f.sig.slice();
+  test('malformed signatures are invalid, not an exception', () => {
+    const sig = SIG.slice();
     sig.fill(0xff, SIG_LEN - 61);
-    assert.equal(verify(f.pk, testMsg(), sig), false);
-    assert.equal(verify(f.pk, testMsg(), new Uint8Array(SIG_LEN)), false);
-    assert.equal(verify(f.pk, testMsg(), new Uint8Array(SIG_LEN).fill(0xff)), false);
+    assert.equal(verify(PK, testMsg(), sig), false);
+    assert.equal(verify(PK, testMsg(), new Uint8Array(SIG_LEN)), false);
+    assert.equal(verify(PK, testMsg(), new Uint8Array(SIG_LEN).fill(0xff)), false);
   });
 
   test('wrong lengths are typed errors', () => {
     assert.throws(
-      () => verify(f.pk.subarray(1), testMsg(), f.sig),
+      () => verify(PK.subarray(1), testMsg(), SIG),
       mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'public key', expected: PK_LEN, actual: PK_LEN - 1 }),
     );
     assert.throws(
-      () => verify(f.pk, testMsg(), f.sig.subarray(1)),
+      () => verify(PK, testMsg(), SIG.subarray(1)),
       mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signature', expected: SIG_LEN, actual: SIG_LEN - 1 }),
     );
     assert.throws(
-      () => encodeVerifyInput(f.pk, new Uint8Array(SIG_LEN + 1), testMsg()),
+      () => encodeVerifyInput(PK, new Uint8Array(SIG_LEN + 1), testMsg()),
       mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signature' }),
     );
-    assert.throws(
-      () => SigningKey.fromBytes(new Uint8Array(SK_LEN - 1), f.pk),
-      mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signing key', expected: SK_LEN }),
-    );
+    for (const f of [sign, signDeterministic]) {
+      assert.throws(
+        () => f(SK.subarray(1), testMsg()),
+        mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signing key', expected: SK_LEN, actual: SK_LEN - 1 }),
+      );
+    }
+    assert.throws(() => getPublicKey(new Uint8Array(0)), mlDsaError(ErrorCode.INVALID_LENGTH));
   });
 
   test('wrong types are INVALID_TYPE', () => {
     const invalidType = mlDsaError(ErrorCode.INVALID_TYPE);
-    assert.throws(() => verify(Array.from(f.pk), testMsg(), f.sig), invalidType);
-    assert.throws(() => f.sk.sign('hello'), invalidType);
-    assert.throws(() => sign(f.sk.toBytes(), testMsg()), invalidType);
+    assert.throws(() => verify(Array.from(PK), testMsg(), SIG), invalidType);
+    assert.throws(() => sign(SK, 'hello'), invalidType);
+    assert.throws(() => signDeterministic('sk', testMsg()), invalidType);
     assert.throws(() => keygenFromSeed(undefined), invalidType);
     assert.throws(() => estimateGas(-1), invalidType);
     assert.throws(() => estimateGas(1.5), invalidType);
-    assert.throws(() => estimateGas(2 ** 32), invalidType);
+    assert.throws(() => estimateGas('32'), invalidType);
     assert.throws(() => encodeOutput(1), invalidType);
     assert.throws(() => decodeOutput(null), invalidType);
-    assert.throws(() => new SigningKey({}), invalidType);
+    assert.throws(() => toHex([1, 2]), invalidType);
     // Node Buffers are Uint8Arrays and are accepted.
-    assert.ok(verify(Buffer.from(f.pk), Buffer.from(testMsg()), Buffer.from(f.sig)));
+    assert.ok(verify(Buffer.from(PK), Buffer.from(testMsg()), Buffer.from(SIG)));
   });
 
-  test('signing key import checks the public key', () => {
-    const bytes = f.sk.toBytes();
-    const parsed = SigningKey.fromBytes(bytes, f.pk);
-    assert.deepEqual(parsed.toBytes(), bytes);
-    assert.deepEqual(parsed.publicKey, f.pk);
-    assert.deepEqual(parsed.signDeterministic(testMsg()), f.sig);
-    // rho (0..32) or tr (64..128) no longer matches the public key.
+  test('signing keys are checked against their public key', () => {
+    // rho (0..32) or tr (64..128) no longer matches the public key derived
+    // from s1 / s2: the Rust SDK's SigningKey::from_bytes check.
     for (const pos of [0, 31, 64, 127]) {
-      const bad = bytes.slice();
+      const bad = SK.slice();
       bad[pos] ^= 1;
-      assert.throws(() => SigningKey.fromBytes(bad, f.pk), mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY));
+      for (const f of [getPublicKey, (k) => sign(k, testMsg()), (k) => signDeterministic(k, testMsg())]) {
+        assert.throws(() => f(bad), mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY), `flip ${pos}`);
+      }
     }
-    const otherPk = keygenFromSeed(new Uint8Array(32).fill(0x55)).publicKey;
-    assert.throws(() => SigningKey.fromBytes(bytes, otherPk), mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY));
-  });
-
-  test('free() releases the key and further use throws', () => {
-    const { signingKey } = keygenFromSeed(testSeed());
-    signingKey.free();
-    signingKey.free(); // idempotent
-    assert.throws(() => signingKey.sign(testMsg()), mlDsaError(ErrorCode.INVALID_STATE));
-    assert.throws(() => signingKey.publicKey, mlDsaError(ErrorCode.INVALID_STATE));
-    const k = SigningKey.fromSeed(testSeed());
-    assert.equal(typeof k[Symbol.dispose], 'function');
-    k[Symbol.dispose]();
-    assert.throws(() => k.toBytes(), mlDsaError(ErrorCode.INVALID_STATE));
-  });
-
-  test('string / JSON / inspect output contains no key material', () => {
-    const skHex = toHex(f.sk.toBytes()).slice(2);
-    for (const s of [String(f.sk), JSON.stringify(f.sk), inspect(f.sk), inspect({ k: f.sk })]) {
-      assert.ok(s.length < 64, s);
-      assert.ok(!s.includes(skHex.slice(64, 128)), s);
-    }
+    // s1 coefficients out of range.
+    assert.throws(
+      () => getPublicKey(new Uint8Array(SK_LEN).fill(0xff)),
+      mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY),
+    );
+    // Another key's rho / K / tr spliced in.
+    const other = keygenFromSeed(new Uint8Array(32).fill(0x55)).secretKey;
+    const spliced = SK.slice();
+    spliced.set(other.subarray(0, 128));
+    assert.throws(() => getPublicKey(spliced), mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY));
   });
 
   test('hex helpers', () => {
@@ -301,17 +273,20 @@ describe('SDK behaviour', () => {
       () => fromHex('0x0011', 3, 'thing'),
       mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'thing', expected: 3, actual: 2 }),
     );
-    assert.deepEqual(fromHex(toHex(f.sig), SIG_LEN), f.sig);
+    assert.deepEqual(fromHex(toHex(SIG), SIG_LEN), SIG);
   });
 
   test('calldata layout pk || sig || msg', () => {
     const msg = testMsg();
-    const input = encodeVerifyInput(f.pk, f.sig, msg);
+    const input = encodeVerifyInput(PK, SIG, msg);
     assert.equal(input.length, 5261 + 32);
-    assert.deepEqual(input.subarray(0, PK_LEN), f.pk);
-    assert.deepEqual(input.subarray(PK_LEN, MIN_INPUT_LEN), f.sig);
+    assert.deepEqual(input.subarray(0, PK_LEN), PK);
+    assert.deepEqual(input.subarray(PK_LEN, MIN_INPUT_LEN), SIG);
     assert.deepEqual(input.subarray(MIN_INPUT_LEN), msg);
-    assert.deepEqual(decodeVerifyInput(input), { publicKey: f.pk, signature: f.sig, message: msg });
+    const decoded = decodeVerifyInput(input);
+    assert.deepEqual(decoded, { publicKey: PK, signature: SIG, message: msg });
+    decoded.publicKey[0] ^= 1;
+    assert.equal(input[0], PK[0], 'decodeVerifyInput returns copies');
     assert.ok(verifyInput(input));
     for (const pos of [0, PK_LEN, MIN_INPUT_LEN, input.length - 1]) {
       const t = input.slice();
@@ -320,7 +295,7 @@ describe('SDK behaviour', () => {
     }
     for (const len of [0, 1, 33, 500]) {
       const m = new Uint8Array(len).fill(0x5a);
-      const data = encodeVerifyInput(f.pk, f.sk.sign(m), m);
+      const data = encodeVerifyInput(PK, sign(SK, m), m);
       assert.equal(data.length, 5261 + len);
       assert.ok(verifyInput(data), `len ${len}`);
     }
@@ -330,6 +305,7 @@ describe('SDK behaviour', () => {
         mlDsaError(ErrorCode.INPUT_TOO_SHORT, { min: MIN_INPUT_LEN, actual: len }),
       );
     }
+    // Exactly pk || sig is a well-formed call with an empty message.
     assert.equal(verifyInput(new Uint8Array(MIN_INPUT_LEN)), false);
   });
 
@@ -364,7 +340,7 @@ describe('SDK behaviour', () => {
   });
 
   test('eth_call request', () => {
-    const data = encodeVerifyInput(f.pk, f.sig, testMsg());
+    const data = encodeVerifyInput(PK, SIG, testMsg());
     assert.deepEqual(ethCallRequest(data), { to: ML_DSA_PRECOMPILE_ADDRESS_HEX, data: toHex(data) });
     assert.throws(
       () => ethCallRequest(data.subarray(0, MIN_INPUT_LEN - 1)),
@@ -375,29 +351,27 @@ describe('SDK behaviour', () => {
   test('public API surface', () => {
     assert.deepEqual(Object.keys(sdk).sort(), [
       'BASE_GAS', 'ErrorCode', 'GAS_PER_WORD', 'MIN_INPUT_LEN', 'ML_DSA_PRECOMPILE_ADDRESS_HEX',
-      'MlDsaError', 'OUTPUT_LEN', 'PK_LEN', 'SEED_LEN', 'SIG_LEN', 'SK_LEN', 'SigningKey',
-      'decodeOutput', 'decodeVerifyInput', 'encodeOutput', 'encodeVerifyInput', 'estimateGas',
-      'ethCallRequest', 'fromHex', 'generate', 'init', 'keygenFromSeed', 'precompileAddress',
-      'sign', 'signDeterministic', 'toHex', 'verify', 'verifyInput',
+      'MlDsaError', 'OUTPUT_LEN', 'PK_LEN', 'SEED_LEN', 'SIG_LEN', 'SK_LEN', 'decodeOutput',
+      'decodeVerifyInput', 'encodeOutput', 'encodeVerifyInput', 'estimateGas', 'ethCallRequest',
+      'fromHex', 'generate', 'getPublicKey', 'keygenFromSeed', 'precompileAddress', 'sign',
+      'signDeterministic', 'toHex', 'verify', 'verifyInput',
     ]);
   });
 });
 
-describe('known-answer vectors', () => {
-  before(() => init());
+const load = (name) =>
+  JSON.parse(readFileSync(new URL(`../../rust/ml-dsa/tests/vectors/${name}`, import.meta.url), 'utf8'));
 
+describe('known-answer vectors', () => {
   test('ACVP keyGen (25 vectors)', () => {
     let n = 0;
     for (const g of load('acvp_mldsa65_keygen.json').testGroups) {
       assert.equal(g.parameterSet, 'ML-DSA-65');
       for (const t of g.tests) {
-        const { signingKey, publicKey } = keygenFromSeed(fromHex(t.seed));
+        const { secretKey, publicKey } = keygenFromSeed(fromHex(t.seed));
         assert.equal(toHex(publicKey), `0x${t.pk.toLowerCase()}`, `tcId ${t.tcId}`);
-        assert.equal(toHex(signingKey.toBytes()), `0x${t.sk.toLowerCase()}`, `tcId ${t.tcId}`);
-        const parsed = SigningKey.fromBytes(fromHex(t.sk), publicKey);
-        assert.deepEqual(parsed.publicKey, publicKey);
-        parsed.free();
-        signingKey.free();
+        assert.equal(toHex(secretKey), `0x${t.sk.toLowerCase()}`, `tcId ${t.tcId}`);
+        assert.deepEqual(getPublicKey(secretKey), publicKey, `tcId ${t.tcId}`);
         n++;
       }
     }
@@ -408,17 +382,20 @@ describe('known-answer vectors', () => {
     let [n, det, emptyCtx] = [0, 0, 0];
     for (const g of load('acvp_mldsa65_siggen.json').testGroups) {
       for (const t of g.tests) {
+        const sk = fromHex(t.sk);
         const pk = fromHex(t.pk);
         const msg = fromHex(t.message);
+        const ctx = fromHex(t.context);
         const sig = fromHex(t.signature);
-        if (t.context === '') {
+        // The backend reproduces every vector with its own context and rnd.
+        const rnd = g.deterministic ? false : fromHex(t.rnd);
+        assert.deepEqual(ml_dsa65.sign(msg, sk, { context: ctx, extraEntropy: rnd }), sig, `tcId ${t.tcId}`);
+        if (ctx.length === 0) {
           assert.ok(verify(pk, msg, sig), `tcId ${t.tcId}`);
           assert.ok(verifyInput(encodeVerifyInput(pk, sig, msg)), `tcId ${t.tcId}`);
           emptyCtx++;
           if (g.deterministic) {
-            const sk = SigningKey.fromBytes(fromHex(t.sk), pk);
-            assert.deepEqual(sk.signDeterministic(msg), sig, `tcId ${t.tcId}`);
-            sk.free();
+            assert.deepEqual(signDeterministic(sk, msg), sig, `tcId ${t.tcId}`);
             det++;
           }
         } else {
@@ -434,12 +411,17 @@ describe('known-answer vectors', () => {
     let [n, emptyCtx] = [0, 0];
     for (const g of load('acvp_mldsa65_sigver.json').testGroups) {
       for (const t of g.tests) {
-        const got = verify(fromHex(t.pk), fromHex(t.message), fromHex(t.signature));
-        if (t.context === '') {
-          assert.equal(got, t.testPassed, `tcId ${t.tcId} (${t.reason})`);
+        const pk = fromHex(t.pk);
+        const msg = fromHex(t.message);
+        const ctx = fromHex(t.context);
+        const sig = fromHex(t.signature);
+        const backend = ml_dsa65.verify(sig, msg, pk, { context: ctx });
+        assert.equal(backend, t.testPassed, `tcId ${t.tcId} (${t.reason})`);
+        if (ctx.length === 0) {
+          assert.equal(verify(pk, msg, sig), t.testPassed, `tcId ${t.tcId} (${t.reason})`);
           emptyCtx++;
         } else {
-          assert.equal(got, false, `tcId ${t.tcId}: non-empty context`);
+          assert.equal(verify(pk, msg, sig), false, `tcId ${t.tcId}: non-empty context`);
         }
         n++;
       }

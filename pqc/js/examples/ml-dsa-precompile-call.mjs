@@ -1,15 +1,12 @@
 // keygen -> sign -> encode precompile calldata -> eth_call request.
 //
-//   npm run build:ml-dsa                                         # once, builds ml-dsa/pkg/
 //   node examples/ml-dsa-precompile-call.mjs                     # prints a summary
 //   node examples/ml-dsa-precompile-call.mjs --json > call.json  # eth_call JSON-RPC body on stdout
 //   curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.json
 //
-// The summary goes to stderr, so stdout carries only the JSON body.
-//
-// The `result` of that call is the 32-byte output word; decode it with
-// `decodeOutput(result)`. The precompile only exists on networks where it is
-// enabled.
+// The summary goes to stderr, so stdout carries only the JSON body. The
+// `result` of that call is the 32-byte output word; decode it with
+// `decodeOutput`. The precompile only exists on networks where it is enabled.
 
 import { createHash } from 'node:crypto';
 
@@ -20,23 +17,22 @@ import {
   estimateGas,
   ethCallRequest,
   generate,
-  init,
   MIN_INPUT_LEN,
   ML_DSA_PRECOMPILE_ADDRESS_HEX,
+  sign,
   toHex,
   verifyInput,
 } from '../ml-dsa/index.js';
 
-await init();
-
 // 1. Fresh keypair from the platform CSPRNG. Use `keygenFromSeed(seed)` to
 //    restore a keypair from a stored 32-byte seed instead.
-const { signingKey, publicKey } = generate();
+const { secretKey, publicKey } = generate();
 
-// 2. Any message length works; a 32-byte digest keeps the gas at 9006.
+// 2. Any message length works; a 32-byte digest (here SHA3-256) keeps the
+//    gas at 9006.
 const msg = new Uint8Array(createHash('sha3-256').update('hello xlayer').digest());
-const sig = signingKey.sign(msg);
-signingKey.free();
+const sig = sign(secretKey, msg);
+secretKey.fill(0);
 
 // 3. Calldata for the precompile: pk(1952) || sig(3309) || msg.
 const calldata = encodeVerifyInput(publicKey, sig, msg);
