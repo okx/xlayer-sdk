@@ -895,22 +895,14 @@ version = "0.1.0"
 dependencies = [
  "getrandom",
  "hex",
+ "js-sys",
  "libcrux-ml-dsa",
  "libcrux-sha3",
  "serde",
  "serde_json",
  "thiserror",
- "zeroize",
-]
-
-[[package]]
-name = "xlayer-ml-dsa-wasm"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "js-sys",
  "wasm-bindgen",
- "xlayer-ml-dsa",
+ "zeroize",
 ]
 
 [[package]]

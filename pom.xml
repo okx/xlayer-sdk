@@ -23,7 +23,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-    <sonar.sources>pom.xml,pqc/rust/slh-dsa/src,pqc/rust/slh-dsa/examples,pqc/rust/ml-dsa/src,pqc/rust/ml-dsa/examples,pqc/rust/ml-dsa-wasm/src,pqc/js/ml-dsa/index.js,pqc/js/ml-dsa/index.d.ts,pqc/js/examples/ml-dsa-precompile-call.mjs</sonar.sources>
+    <sonar.sources>pom.xml,pqc/rust/slh-dsa/src,pqc/rust/slh-dsa/examples,pqc/rust/ml-dsa/src,pqc/rust/ml-dsa/examples,pqc/js/ml-dsa/index.js,pqc/js/ml-dsa/index.d.ts,pqc/js/examples/ml-dsa-precompile-call.mjs</sonar.sources>
     <sonar.tests>pqc/rust/slh-dsa/tests,pqc/rust/ml-dsa/tests,pqc/js/test/ml-dsa.test.js</sonar.tests>
     <!--
       pqc/js/ml-dsa runs WebAssembly built from pqc/rust/ml-dsa; the CI image

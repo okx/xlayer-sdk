@@ -1,21 +1,18 @@
-//! WebAssembly bindings of [`xlayer_ml_dsa`] for the JS SDK.
+//! WebAssembly bindings for the JS SDK (`wasm` feature, wasm32 only).
 //!
-//! This crate contains no cryptography of its own: every call forwards to the
-//! Rust SDK in `../ml-dsa` (pinned `libcrux-ml-dsa =0.0.12`, portable backend),
+//! No cryptography of its own: every call forwards to this crate's public API,
 //! so the JS SDK produces and accepts exactly the same bytes. The public JS API
 //! is `xlayer-pqc/ml-dsa` (`pqc/js/ml-dsa/index.js`); these bindings are an
-//! implementation detail. Build them with `build-js.sh`.
+//! implementation detail, built by `pqc/js/scripts/build-ml-dsa.sh`.
 //!
 //! Errors are thrown as JS `Error` objects with `name = "MlDsaError"` and a
 //! `code` property (plus `what` / `expected` / `actual` / `min` where they
-//! apply), mirroring the Rust [`xlayer_ml_dsa::Error`] variants; `index.js`
+//! apply), mirroring the [`Error`](crate::Error) variants; `index.js`
 //! rethrows them as `MlDsaError` instances.
 
-#![forbid(unsafe_code)]
-
+use crate as sdk;
 use js_sys::{Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
-use xlayer_ml_dsa as sdk;
 
 fn set(obj: &Object, key: &str, value: impl Into<JsValue>) {
     // Setting a property on a fresh plain object cannot fail.
@@ -46,7 +43,6 @@ fn to_js_error(err: sdk::Error) -> JsValue {
         sdk::Error::Signing => "SIGNING_FAILED",
         sdk::Error::InvalidOutput => "INVALID_OUTPUT",
         sdk::Error::Rng => "RNG_FAILURE",
-        _ => "UNKNOWN",
     };
     set(&js, "code", code);
     js.into()

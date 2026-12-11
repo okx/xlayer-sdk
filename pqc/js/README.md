@@ -124,9 +124,9 @@ and gas estimation. This entry point is a thin wrapper over the
 [Rust SDK](../rust/ml-dsa) compiled to WebAssembly: all cryptography runs in
 Cryspen `libcrux-ml-dsa` pinned to `=0.0.12` (ML-DSA-65 only, portable
 backend), the same version and code path as the chain-side precompile. The
-wasm-bindgen glue crate [`../rust/ml-dsa-wasm`](../rust/ml-dsa-wasm) contains no
-cryptography; `ml-dsa/index.js` only adds WebAssembly loading, input checks and
-hex helpers. Keys,
+wasm-bindgen bindings are the Rust crate's own `wasm` feature
+([`src/wasm.rs`](../rust/ml-dsa/src/wasm.rs), no cryptography of their own);
+`ml-dsa/index.js` only adds WebAssembly loading, input checks and hex helpers. Keys,
 signatures and calldata are **byte-for-byte identical** to the Rust SDK.
 
 > `libcrux-ml-dsa` is a pre-release and has not been independently audited.
@@ -241,10 +241,10 @@ A `result` of `0x…01` means the chain accepted the signature.
 
 ## Building `xlayer-pqc/ml-dsa`
 
-The WebAssembly in `ml-dsa/pkg/` is generated from
-[`../rust/ml-dsa-wasm`](../rust/ml-dsa-wasm) and is not committed. Building it
-needs Rust 1.94 or newer, the `wasm32-unknown-unknown` target and
-`wasm-bindgen-cli` at the version pinned in `../rust/ml-dsa-wasm/Cargo.toml`:
+The WebAssembly in `ml-dsa/pkg/` is built from [`../rust/ml-dsa`](../rust/ml-dsa)
+(its `wasm` feature) by `scripts/build-ml-dsa.sh` and is not committed.
+Building it needs Rust 1.94 or newer, the `wasm32-unknown-unknown` target and
+`wasm-bindgen-cli` at the version pinned in `../rust/ml-dsa/Cargo.toml`:
 
 ```sh
 rustup target add wasm32-unknown-unknown

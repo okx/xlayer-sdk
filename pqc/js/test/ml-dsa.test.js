@@ -48,7 +48,7 @@ import {
   verify,
   verifyInput,
 } from '../ml-dsa/index.js';
-import { constants as wasmConstants } from '../ml-dsa/pkg/xlayer_ml_dsa_wasm.js';
+import { constants as wasmConstants } from '../ml-dsa/pkg/xlayer_ml_dsa.js';
 
 /** TEST-ONLY seed: bytes 0x00..0x1f. */
 const testSeed = () => Uint8Array.from({ length: SEED_LEN }, (_, i) => i);

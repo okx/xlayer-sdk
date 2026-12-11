@@ -5,9 +5,9 @@
  * All cryptography runs in `libcrux-ml-dsa =0.0.12` (ML-DSA-65 only, portable
  * backend), the same version and code path as the chain-side precompile, so
  * keys, signatures and calldata are byte-for-byte identical to the Rust SDK.
- * The bindings are `../../rust/ml-dsa-wasm` (built into `./pkg` by
- * `npm run build:ml-dsa`); this module only adds WebAssembly loading, input
- * checks and hex helpers.
+ * The bindings are the Rust crate's `wasm` feature (`src/wasm.rs`), built into
+ * `./pkg` by `npm run build:ml-dsa`; this module only adds WebAssembly
+ * loading, input checks and hex helpers.
  *
  * - `await init()` once before anything else.
  * - `keygenFromSeed` / `generate` create a keypair.
@@ -25,7 +25,7 @@
  * @module xlayer-pqc/ml-dsa
  */
 
-import wasmInit, * as wasm from './pkg/xlayer_ml_dsa_wasm.js';
+import wasmInit, * as wasm from './pkg/xlayer_ml_dsa.js';
 
 /** Length of an ML-DSA-65 public key `rho || t1`. */
 export const PK_LEN = 1952;
@@ -112,7 +112,7 @@ export function init(module) {
       let source = module;
       if (source === undefined && isNode()) {
         const { readFile } = await import('node:fs/promises');
-        source = await readFile(new URL('./pkg/xlayer_ml_dsa_wasm_bg.wasm', import.meta.url));
+        source = await readFile(new URL('./pkg/xlayer_ml_dsa_bg.wasm', import.meta.url));
       }
       await wasmInit(source === undefined ? undefined : { module_or_path: source });
       ready = true;

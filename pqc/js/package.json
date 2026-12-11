@@ -17,15 +17,15 @@
     "slh-dsa/",
     "ml-dsa/index.js",
     "ml-dsa/index.d.ts",
-    "ml-dsa/pkg/xlayer_ml_dsa_wasm.js",
-    "ml-dsa/pkg/xlayer_ml_dsa_wasm_bg.wasm",
+    "ml-dsa/pkg/xlayer_ml_dsa.js",
+    "ml-dsa/pkg/xlayer_ml_dsa_bg.wasm",
     "README.md"
   ],
   "engines": {
     "node": ">=20.19.0"
   },
   "scripts": {
-    "build:ml-dsa": "sh ../rust/ml-dsa-wasm/build-js.sh",
+    "build:ml-dsa": "sh scripts/build-ml-dsa.sh",
     "test": "node --test test/slh-dsa.test.js test/ml-dsa.test.js test/exports.test.js",
     "test:slh-dsa": "node --test test/slh-dsa.test.js",
     "prepack": "npm run build:ml-dsa"
