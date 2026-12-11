@@ -107,7 +107,7 @@ The runnable example generates a keypair, signs, builds the calldata and writes
 an `eth_call` JSON-RPC body:
 
 ```sh
-cargo run --example precompile_call -- call.json
+cargo run --example ml_dsa_precompile_call -- call.json
 curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.json
 # {"jsonrpc":"2.0","id":1,"result":"0x0000000000000000000000000000000000000000000000000000000000000001"}
 ```

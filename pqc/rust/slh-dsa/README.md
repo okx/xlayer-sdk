@@ -138,7 +138,7 @@ The runnable example generates a keypair, signs, builds the calldata and writes
 an `eth_call` JSON-RPC body:
 
 ```sh
-cargo run --example precompile_call -- call.json
+cargo run --example slh_dsa_precompile_call -- call.json
 curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.json
 # {"jsonrpc":"2.0","id":1,"result":"0x0000000000000000000000000000000000000000000000000000000000000001"}
 ```
@@ -154,3 +154,10 @@ cargo +nightly fmt --all
 cargo +nightly clippy --all-features --all-targets -- -D warnings
 cargo test
 ```
+
+`cargo test` includes `tests/js_vectors.rs`, which checks vectors produced by
+the [JS SDK](../../js) (`pqc/vectors/slh-dsa/js.json`). It requires byte-identical
+keys, deterministic signatures and calldata, and checks that the JS signatures
+verify. `examples/cross_vectors.rs` writes the matching Rust vectors
+(`pqc/vectors/slh-dsa/rust.json`) that the JS tests check. For a live round trip
+with fresh random keys in both directions, run `sh pqc/scripts/cross-verify.sh`.

@@ -1,0 +1,35 @@
+{
+  "name": "xlayer-pqc",
+  "version": "0.1.0",
+  "description": "Post-quantum signatures for the XLayer verifier precompiles: SLH-DSA-SHA2-128s (FIPS 205)",
+  "type": "module",
+  "exports": {
+    "./slh-dsa": {
+      "types": "./slh-dsa/index.d.ts",
+      "default": "./slh-dsa/index.js"
+    }
+  },
+  "files": [
+    "slh-dsa/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "test": "node --test test/slh-dsa.test.js test/slh-dsa-cross-rust.test.js test/exports.test.js",
+    "vectors:slh-dsa": "node scripts/gen-slh-dsa-vectors.mjs ../vectors/slh-dsa/js.json",
+    "cross-verify": "sh ../scripts/cross-verify.sh"
+  },
+  "keywords": [
+    "xlayer",
+    "post-quantum",
+    "slh-dsa",
+    "fips205",
+    "signature"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  }
+}
