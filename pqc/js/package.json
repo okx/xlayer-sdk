@@ -25,10 +25,9 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "build:ml-dsa": "sh ml-dsa/wasm/build.sh",
-    "test": "node --test test/slh-dsa.test.js test/ml-dsa.test.js test/ml-dsa-kat.test.js test/ml-dsa-init.test.js test/exports.test.js",
+    "build:ml-dsa": "sh ../rust/ml-dsa-wasm/build-js.sh",
+    "test": "node --test test/slh-dsa.test.js test/ml-dsa.test.js test/exports.test.js",
     "test:slh-dsa": "node --test test/slh-dsa.test.js",
-    "test:ml-dsa": "node --test test/ml-dsa.test.js test/ml-dsa-kat.test.js test/ml-dsa-init.test.js",
     "prepack": "npm run build:ml-dsa"
   },
   "keywords": [

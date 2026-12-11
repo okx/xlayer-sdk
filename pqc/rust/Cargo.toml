@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["slh-dsa", "ml-dsa"]
+members = ["slh-dsa", "ml-dsa", "ml-dsa-wasm"]
 
 # Profiles only take effect at the workspace root.
 
@@ -17,3 +17,10 @@ opt-level = 3
 
 [profile.dev.package.libcrux-sha3]
 opt-level = 3
+
+# Size/speed-optimized build of the xlayer-pqc/ml-dsa WebAssembly
+# (ml-dsa-wasm/build-js.sh); does not change the default profiles.
+[profile.wasm-release]
+inherits = "release"
+lto = true
+codegen-units = 1

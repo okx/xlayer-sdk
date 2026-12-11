@@ -1,6 +1,7 @@
 #!/bin/sh
-# Builds ../pkg (wasm-bindgen "web" target) for xlayer-pqc/ml-dsa from the
-# Rust bindings in src/, which wrap pqc/rust/ml-dsa.
+# Builds the WebAssembly behind xlayer-pqc/ml-dsa into pqc/js/ml-dsa/pkg
+# (wasm-bindgen "web" target; generated, not committed). Run via
+# `npm run build:ml-dsa` in pqc/js, or directly.
 #
 # Requires Rust >= 1.94 with the wasm32-unknown-unknown target and
 # wasm-bindgen-cli at exactly the version pinned in Cargo.toml:
@@ -11,6 +12,7 @@
 set -eu
 
 cd "$(dirname "$0")"
+out=../../js/ml-dsa/pkg
 
 WASM_BINDGEN="${WASM_BINDGEN:-wasm-bindgen}"
 want=$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' Cargo.toml)
@@ -20,13 +22,13 @@ if [ "$want" != "$have" ]; then
   exit 1
 fi
 
-cargo build --release --target wasm32-unknown-unknown
-rm -rf ../pkg
-"$WASM_BINDGEN" --target web --out-dir ../pkg --no-typescript \
-  target/wasm32-unknown-unknown/release/xlayer_ml_dsa_wasm.wasm
+cargo build -p xlayer-ml-dsa-wasm --target wasm32-unknown-unknown --profile wasm-release
+rm -rf "$out"
+"$WASM_BINDGEN" --target web --out-dir "$out" --no-typescript \
+  ../target/wasm32-unknown-unknown/wasm-release/xlayer_ml_dsa_wasm.wasm
 
 if command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int \
-    -o ../pkg/xlayer_ml_dsa_wasm_bg.wasm ../pkg/xlayer_ml_dsa_wasm_bg.wasm
+    -o "$out/xlayer_ml_dsa_wasm_bg.wasm" "$out/xlayer_ml_dsa_wasm_bg.wasm"
 fi
-echo "built ml-dsa/pkg ($(wc -c < ../pkg/xlayer_ml_dsa_wasm_bg.wasm) bytes of wasm)"
+echo "built pqc/js/ml-dsa/pkg ($(wc -c < "$out/xlayer_ml_dsa_wasm_bg.wasm") bytes of wasm)"

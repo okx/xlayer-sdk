@@ -12,4 +12,3 @@ pqc/rust/target
 pqc/rust/*/target
 pqc/js/node_modules
 pqc/js/ml-dsa/pkg
-pqc/js/ml-dsa/wasm/target

@@ -5,7 +5,9 @@
  * All cryptography runs in `libcrux-ml-dsa =0.0.12` (ML-DSA-65 only, portable
  * backend), the same version and code path as the chain-side precompile, so
  * keys, signatures and calldata are byte-for-byte identical to the Rust SDK.
- * This module only adds WebAssembly loading, input checks and hex helpers.
+ * The bindings are `../../rust/ml-dsa-wasm` (built into `./pkg` by
+ * `npm run build:ml-dsa`); this module only adds WebAssembly loading, input
+ * checks and hex helpers.
  *
  * - `await init()` once before anything else.
  * - `keygenFromSeed` / `generate` create a keypair.

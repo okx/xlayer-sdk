@@ -124,8 +124,9 @@ and gas estimation. This entry point is a thin wrapper over the
 [Rust SDK](../rust/ml-dsa) compiled to WebAssembly: all cryptography runs in
 Cryspen `libcrux-ml-dsa` pinned to `=0.0.12` (ML-DSA-65 only, portable
 backend), the same version and code path as the chain-side precompile. The
-bindings in `ml-dsa/wasm/src/lib.rs` contain no cryptography; `ml-dsa/index.js`
-only adds WebAssembly loading, input checks and hex helpers. Keys,
+wasm-bindgen glue crate [`../rust/ml-dsa-wasm`](../rust/ml-dsa-wasm) contains no
+cryptography; `ml-dsa/index.js` only adds WebAssembly loading, input checks and
+hex helpers. Keys,
 signatures and calldata are **byte-for-byte identical** to the Rust SDK.
 
 > `libcrux-ml-dsa` is a pre-release and has not been independently audited.
@@ -240,9 +241,10 @@ A `result` of `0x…01` means the chain accepted the signature.
 
 ## Building `xlayer-pqc/ml-dsa`
 
-The WebAssembly in `ml-dsa/pkg/` is generated, not committed. Building it
+The WebAssembly in `ml-dsa/pkg/` is generated from
+[`../rust/ml-dsa-wasm`](../rust/ml-dsa-wasm) and is not committed. Building it
 needs Rust 1.94 or newer, the `wasm32-unknown-unknown` target and
-`wasm-bindgen-cli` at the version pinned in `ml-dsa/wasm/Cargo.toml`:
+`wasm-bindgen-cli` at the version pinned in `../rust/ml-dsa-wasm/Cargo.toml`:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -268,4 +270,4 @@ The ML-DSA tests reuse the public vectors of the Rust SDK
 - ACVP sigGen / sigVer, external pure interface. Empty-context vectors give the expected result, including a byte-exact deterministic signature. Signatures made with a non-empty context are rejected.
 - Wycheproof `mldsa_65_verify_test`: 203 empty-context vectors, and the 7 with a context are rejected.
 
-They also cover the same behaviour as `tests/sdk.rs`, plus `free()`, typed errors and `init()` behaviour.
+`test/ml-dsa.test.js` also covers the same behaviour as `tests/sdk.rs`, plus `free()`, typed errors and `init()` behaviour.

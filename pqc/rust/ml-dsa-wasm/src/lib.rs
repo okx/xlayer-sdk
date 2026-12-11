@@ -1,10 +1,10 @@
 //! WebAssembly bindings of [`xlayer_ml_dsa`] for the JS SDK.
 //!
 //! This crate contains no cryptography of its own: every call forwards to the
-//! Rust SDK in `pqc/rust/ml-dsa` (pinned `libcrux-ml-dsa =0.0.12`, portable
-//! backend), so the JS SDK produces and accepts exactly the same bytes. The
-//! public JS API is `xlayer-pqc/ml-dsa` (`../index.js`); these bindings are an
-//! implementation detail.
+//! Rust SDK in `../ml-dsa` (pinned `libcrux-ml-dsa =0.0.12`, portable backend),
+//! so the JS SDK produces and accepts exactly the same bytes. The public JS API
+//! is `xlayer-pqc/ml-dsa` (`pqc/js/ml-dsa/index.js`); these bindings are an
+//! implementation detail. Build them with `build-js.sh`.
 //!
 //! Errors are thrown as JS `Error` objects with `name = "MlDsaError"` and a
 //! `code` property (plus `what` / `expected` / `actual` / `min` where they
