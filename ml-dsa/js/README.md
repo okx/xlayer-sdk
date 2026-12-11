@@ -129,7 +129,7 @@ Malformed signatures (bad hint encoding, norm violations) verify as `false`.
 
 ```sh
 npm run build
-node examples/precompile_call.mjs call.json
+node examples/precompile_call.mjs --json > call.json
 curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.json
 ```
 

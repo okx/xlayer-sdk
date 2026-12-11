@@ -14,6 +14,11 @@ test('calls before init() throw NotInitialized', () => {
   assert.throws(() => estimateGas(32), notReady);
 });
 
+test('a failed init() can be retried', async () => {
+  await assert.rejects(init(new Uint8Array([0, 1, 2, 3])));
+  assert.throws(() => estimateGas(32), (err) => isMlDsaError(err) && err.code === 'NotInitialized');
+});
+
 test('init() accepts explicit wasm bytes', async () => {
   const bytes = await readFile(new URL('../pkg/xlayer_ml_dsa_wasm_bg.wasm', import.meta.url));
   await Promise.all([init(bytes), init()]);

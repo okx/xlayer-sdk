@@ -1,16 +1,17 @@
 // keygen -> sign -> encode precompile calldata -> eth_call request.
 //
-//   npm run build                                  # once, builds pkg/
-//   node examples/precompile_call.mjs              # prints a summary
-//   node examples/precompile_call.mjs call.json    # also writes the eth_call JSON-RPC body
+//   npm run build                                          # once, builds pkg/
+//   node examples/precompile_call.mjs                      # prints a summary
+//   node examples/precompile_call.mjs --json > call.json   # eth_call JSON-RPC body on stdout
 //   curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.json
+//
+// The summary goes to stderr, so stdout carries only the JSON body.
 //
 // The `result` of that call is the 32-byte output word; decode it with
 // `decodeOutput(result)`. The precompile only exists on networks where it is
 // enabled.
 
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
 
 import {
   ML_DSA_PRECOMPILE_ADDRESS,
@@ -43,22 +44,20 @@ if (calldata.length !== MIN_INPUT_LEN + msg.length || !verifyInput(calldata)) {
   throw new Error('local verification failed');
 }
 
-console.log(`public key      : ${toHex(publicKey).slice(0, 18)}.. (${publicKey.length} bytes)`);
-console.log(`message         : ${toHex(msg)}`);
-console.log(`signature bytes : ${sig.length}`);
-console.log(`calldata bytes  : ${calldata.length}`);
-console.log(`precompile      : ${ML_DSA_PRECOMPILE_ADDRESS} (gas ${estimateGas(msg.length)}, not final)`);
+console.error(`public key      : ${toHex(publicKey).slice(0, 18)}.. (${publicKey.length} bytes)`);
+console.error(`message         : ${toHex(msg)}`);
+console.error(`signature bytes : ${sig.length}`);
+console.error(`calldata bytes  : ${calldata.length}`);
+console.error(`precompile      : ${ML_DSA_PRECOMPILE_ADDRESS} (gas ${estimateGas(msg.length)}, not final)`);
 
 // 4. eth_call request body.
-const out = process.argv[2];
-if (out) {
-  writeFileSync(out, JSON.stringify(ethCallRequest(calldata)));
-  console.log(`eth_call body   : written to ${out}`);
+if (process.argv.includes('--json')) {
+  console.log(JSON.stringify(ethCallRequest(calldata)));
 } else {
-  console.log('eth_call body   : pass an output path to write it to a file');
+  console.error('eth_call body   : pass --json to print it on stdout');
 }
 
 // 5. Decoding the precompile's 32-byte result word.
 const expected = toHex(encodeOutput(true));
-console.log(`expected result : ${expected}`);
+console.error(`expected result : ${expected}`);
 if (decodeOutput(expected) !== true) throw new Error('decodeOutput failed');
