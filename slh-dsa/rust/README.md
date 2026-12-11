@@ -154,8 +154,3 @@ cargo +nightly fmt --all
 cargo +nightly clippy --all-features --all-targets -- -D warnings
 cargo test
 ```
-
-Tests cover NIST ACVP SLH-DSA-SHA2-128s keyGen vectors, deterministic keygen,
-sign/verify round trips (deterministic and hedged), equivalence with the
-upstream `slh-dsa` pure/empty-context API, tamper detection (message, signature,
-public key), wrong-length rejection and the precompile input/output layout.
