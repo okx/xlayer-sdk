@@ -33,6 +33,3 @@ cargo clippy --workspace --all-features --all-targets -- -D warnings
 cargo test --workspace --release
 cargo test -p xlayer-slh-dsa          # one crate
 ```
-
-The SLH-DSA crate is cross-verified against the [JS SDK](../js): see
-`slh-dsa/tests/js_vectors.rs` and `sh ../scripts/cross-verify.sh`.
