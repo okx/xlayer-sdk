@@ -25,7 +25,8 @@ xlayer-sdk/
 │   │   ├── slh-dsa/         #     crate xlayer-slh-dsa: SLH-DSA-SHA2-128s (FIPS 205)
 │   │   └── ml-dsa/          #     crate xlayer-ml-dsa:  ML-DSA-65 (FIPS 204)
 │   └── js/                  #   npm package xlayer-pqc
-│       └── slh-dsa/         #     entry point xlayer-pqc/slh-dsa
+│       ├── slh-dsa/         #     entry point xlayer-pqc/slh-dsa
+│       └── ml-dsa/          #     entry point xlayer-pqc/ml-dsa
 ├── .okone-cicd/compile/     # CI build script: deploys address/java with Maven
 ├── build_java.sh            # Same as above, for running locally
 └── pom.xml                  # CI-only root POM for the Sonar scan; builds nothing
@@ -53,7 +54,7 @@ uses, so its signatures and verification results match the chain byte-for-byte.
 | Scheme | Precompile address | Rust | JS |
 |---|---|---|---|
 | SLH-DSA-SHA2-128s (FIPS 205) | `0x786c617965720000000000000000000000000101` | [`pqc/rust/slh-dsa`](./pqc/rust/slh-dsa) | [`pqc/js`](./pqc/js) (`xlayer-pqc/slh-dsa`) |
-| ML-DSA-65 (FIPS 204) | `0x786c617965720000000000000000000000000100` | [`pqc/rust/ml-dsa`](./pqc/rust/ml-dsa) | — |
+| ML-DSA-65 (FIPS 204) | `0x786c617965720000000000000000000000000100` | [`pqc/rust/ml-dsa`](./pqc/rust/ml-dsa) | [`pqc/js`](./pqc/js) (`xlayer-pqc/ml-dsa`) |
 
 Input format, gas and API are in each SDK's README. The workspace-level docs
 are [pqc/rust/README.md](./pqc/rust/README.md) and

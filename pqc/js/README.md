@@ -6,12 +6,12 @@ subpath entry point of the `xlayer-pqc` package:
 | Entry point | Scheme | Rust counterpart |
 |---|---|---|
 | `xlayer-pqc/slh-dsa` | SLH-DSA-SHA2-128s ([FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)) | [`xlayer-slh-dsa`](../rust/slh-dsa) |
-
-ML-DSA-65 is only in Rust for now ([`xlayer-ml-dsa`](../rust/ml-dsa)).
+| `xlayer-pqc/ml-dsa` | ML-DSA-65 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) | [`xlayer-ml-dsa`](../rust/ml-dsa) |
 
 - ESM only, Node.js >= 20.19 (also runs in browsers with WebCrypto).
-- One runtime dependency: [`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum)
-  pinned to `0.7.1` (pure TypeScript, audited).
+- Built on [`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum)
+  pinned to `0.7.1` (pure TypeScript, audited); `xlayer-pqc/ml-dsa` also uses
+  `@noble/hashes` `2.4.0` (SHAKE256, already a dependency of noble).
 - TypeScript declarations included.
 
 # `xlayer-pqc/slh-dsa`
@@ -116,9 +116,122 @@ A `result` of `0x…01` means the chain accepted the JS signature. `0x…00` mea
 it was rejected. An empty `0x` usually means the precompile is not active on
 that node.
 
+# `xlayer-pqc/ml-dsa`
+
+ML-DSA-65 key generation, signing, verification, precompile calldata encoding
+and gas estimation. Keys, deterministic signatures and calldata are
+**byte-for-byte identical** to the Rust SDK, which uses the same `libcrux-ml-dsa`
+version as the chain. The tests pin the Rust SDK's public key and signature
+digests and run the NIST ACVP keyGen / sigGen / sigVer and Wycheproof vectors.
+
+## Precompile
+
+| Item | Value |
+|---|---|
+| Address | `0x786c617965720000000000000000000000000100` (`ML_DSA_PRECOMPILE_ADDRESS_HEX`) |
+| Input | `pk(1952) \|\| sig(3309) \|\| msg`, `5261 + msg.length` bytes (`MIN_INPUT_LEN = 5261`) |
+| Message | any length (a 32-byte digest is recommended: fixed gas 9006) |
+| Output | 32-byte word: `0x..01` valid, `0x..00` invalid |
+| Gas | `9000 + 6 × ceil(msg.length / 32)` (`BASE_GAS`, `GAS_PER_WORD`, `estimateGas`; not final) |
+| Scheme | pure FIPS 204 `ML-DSA.Verify`, empty context string |
+
+Note the field order `pk || sig || msg` differs from SLH-DSA (`pk || msg || sig`).
+The precompile needs the `xlayer-mldsa65` feature and the Karst hardfork; it is
+not active on testnet or mainnet yet.
+
+Constants: `PK_LEN = 1952`, `SK_LEN = 4032`, `SIG_LEN = 3309`, `SEED_LEN = 32`,
+`MIN_INPUT_LEN = 5261`, `OUTPUT_LEN = 32`, `BASE_GAS = 9000`, `GAS_PER_WORD = 6`.
+
+## API
+
+All byte inputs and outputs are `Uint8Array`. The argument order follows the
+Rust SDK (`sign(secretKey, msg)`), not noble's (`sign(msg, secretKey)`).
+
+| Function | Description | Rust equivalent |
+|---|---|---|
+| `keygenFromSeed(seed32) -> { secretKey, publicKey }` | FIPS 204 `ML-DSA.KeyGen_internal` from the seed ξ; deterministic | `keygen_from_seed` |
+| `generate()` | random keypair from the platform CSPRNG | `generate` |
+| `getPublicKey(secretKey)` | public key of a 4032-byte signing key, consistency-checked | `SigningKey::from_bytes` + `verifying_key` |
+| `sign(secretKey, msg)` | pure `ML-DSA.Sign`, empty context, **hedged** (32-byte `rnd` from the CSPRNG); messages of any length | `sign` |
+| `signDeterministic(secretKey, msg)` | pure `ML-DSA.Sign`, empty context, deterministic (`rnd = 0^32`) | `sign_deterministic` |
+| `verify(publicKey, msg, sig) -> boolean` | pure `ML-DSA.Verify`, empty context | `verify_bytes` |
+| `encodeVerifyInput(publicKey, sig, msg)` | `5261 + msg.length`-byte precompile calldata | `encode_verify_input` |
+| `decodeVerifyInput(input)` / `verifyInput(input)` | split / locally verify calldata | `decode_verify_input` / `verify_input` |
+| `estimateGas(msgLen)` | precompile gas (not final) | `estimate_gas` |
+| `encodeOutput(bool)` / `decodeOutput(bytes \| hex)` | 32-byte result word; `decodeOutput` also takes the `eth_call` hex `result` | `encode_output` / `decode_output` |
+| `ethCallRequest(input) -> { to, data }` | `eth_call` transaction object for the precompile | — |
+| `precompileAddress()`, `toHex(bytes)` / `fromHex(hex, expectedLen?)` | address bytes, `0x`-prefixed hex helpers | — |
+
+The context string is always empty and is not exposed.
+
+Errors: every malformed input throws `MlDsaError` with a `code` that mirrors
+the Rust `Error` enum:
+
+- `INVALID_LENGTH`, with `what`, `expected` and `actual`
+- `INPUT_TOO_SHORT`, with `min` and `actual`
+- `INVALID_TYPE`, `INVALID_HEX`, `INCONSISTENT_SIGNING_KEY` and `INVALID_OUTPUT`
+
+A well-formed but invalid signature (including a bad hint encoding or a norm
+violation) makes `verify` return `false`; it never throws for that.
+
+Security notes:
+
+- An ML-DSA signing key does not contain its public key. `sign`,
+  `signDeterministic` and `getPublicKey` recompute it from `rho`, `s1` and `s2`.
+  They reject a malformed key, or one whose `rho` or `tr = SHAKE256(pk, 64)`
+  does not match, like the Rust SDK's `SigningKey::from_bytes`; noble alone
+  would sign with a bad key. The check costs about 1.5 ms per call (signing
+  itself is about 12 ms).
+- Hedged signing is the default (FIPS 204 recommends it). Use
+  `signDeterministic` for tests and reproducible output.
+- The SDK zeroes its own copies of seeds and randomness. JS cannot guarantee
+  memory wiping; call `secretKey.fill(0)` when you no longer need a key.
+- Never hardcode or commit seeds or signing keys. Store the 32-byte seed in a
+  secret manager and restore the keypair with `keygenFromSeed`.
+
+## Usage
+
+```js
+import { createHash } from 'node:crypto';
+import { decodeOutput, encodeVerifyInput, estimateGas, ethCallRequest, generate, sign, verify } from 'xlayer-pqc/ml-dsa';
+
+// keygen (or `keygenFromSeed(seed)` with a stored 32-byte seed)
+const { secretKey, publicKey } = generate();
+
+// sign any message; a 32-byte digest keeps the gas at 9006
+const msg = new Uint8Array(createHash('sha3-256').update('hello xlayer').digest());
+const sig = sign(secretKey, msg); // hedged; signDeterministic for reproducible output
+console.log(verify(publicKey, msg, sig)); // true
+
+// precompile calldata, sent via eth_call
+const calldata = encodeVerifyInput(publicKey, sig, msg); // 5293 bytes
+console.log(estimateGas(msg.length)); // 9006
+const result = await provider.send('eth_call', [ethCallRequest(calldata), 'latest']);
+console.log(decodeOutput(result)); // true
+```
+
+Smart contracts can call the precompile with
+`staticcall(gas, 0x786c617965720000000000000000000000000100, ...)` using the
+same `pk || sig || msg` input.
+
+### Verify against a node (e.g. devnet)
+
+```sh
+node examples/ml-dsa-precompile-call.mjs --json > call.json
+curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.json
+# {"jsonrpc":"2.0","id":1,"result":"0x0000000000000000000000000000000000000000000000000000000000000001"}
+```
+
+A `result` of `0x…01` means the chain accepted the signature. `0x…00` means it
+was rejected. An empty `0x` usually means the precompile is not active on that
+node.
+
 ## Development
 
 ```sh
 npm ci
 npm test
 ```
+
+The ML-DSA tests reuse the public vectors of the Rust SDK
+(`../rust/ml-dsa/tests/vectors`).
