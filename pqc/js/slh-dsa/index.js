@@ -3,8 +3,7 @@
  *
  * JavaScript port of the `xlayer-slh-dsa` Rust crate (`../../rust/slh-dsa`), built on
  * `@noble/post-quantum`. Keys, signatures and calldata are byte-for-byte
- * identical to the Rust SDK; this is checked by the cross-implementation
- * vectors in `../../vectors/slh-dsa`.
+ * identical to the Rust SDK (the tests pin the Rust SDK's signature digest).
  *
  * - `keygenFromSeed` / `generate` create a keypair.
  * - `sign` produces a 7856-byte signature over a 32-byte message using pure

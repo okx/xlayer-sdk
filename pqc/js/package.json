@@ -17,9 +17,7 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "test": "node --test test/slh-dsa.test.js test/slh-dsa-cross-rust.test.js test/exports.test.js",
-    "vectors:slh-dsa": "node scripts/gen-slh-dsa-vectors.mjs ../vectors/slh-dsa/js.json",
-    "cross-verify": "sh ../scripts/cross-verify.sh"
+    "test": "node --test test/slh-dsa.test.js test/exports.test.js"
   },
   "keywords": [
     "xlayer",

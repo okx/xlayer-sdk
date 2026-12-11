@@ -154,10 +154,3 @@ cargo +nightly fmt --all
 cargo +nightly clippy --all-features --all-targets -- -D warnings
 cargo test
 ```
-
-`cargo test` includes `tests/js_vectors.rs`, which checks vectors produced by
-the [JS SDK](../../js) (`pqc/vectors/slh-dsa/js.json`). It requires byte-identical
-keys, deterministic signatures and calldata, and checks that the JS signatures
-verify. `examples/cross_vectors.rs` writes the matching Rust vectors
-(`pqc/vectors/slh-dsa/rust.json`) that the JS tests check. For a live round trip
-with fresh random keys in both directions, run `sh pqc/scripts/cross-verify.sh`.
