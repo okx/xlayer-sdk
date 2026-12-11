@@ -3,12 +3,14 @@
  *
  * JavaScript port of the `xlayer-slh-dsa` Rust crate (`../../rust/slh-dsa`), built on
  * `@noble/post-quantum`. Keys, signatures and calldata are byte-for-byte
- * identical to the Rust SDK (the tests pin the Rust SDK's signature digest).
+ * identical to the Rust SDK (the tests pin the Rust SDK's deterministic
+ * signature digest).
  *
  * - `keygenFromSeed` / `generate` create a keypair.
  * - `sign` produces a 7856-byte signature over a 32-byte message using pure
- *   FIPS 205 `slh-sign` with an empty context string (deterministic variant);
- *   `signHedged` is the hedged (randomized) variant.
+ *   FIPS 205 `slh-sign` with an empty context string and the hedged variant
+ *   (fresh randomness per signature, the FIPS 205 default);
+ *   `signDeterministic` is the deterministic variant (`opt_rand = pk_seed`).
  * - `verify` is pure FIPS 205 `slh-verify` with an empty context string.
  * - `encodeVerifyInput` builds the precompile calldata and `decodeOutput`
  *   reads the precompile's 32-byte result word.
@@ -141,8 +143,9 @@ export function getPublicKey(secretKey) {
 
 /**
  * Signs a 32-byte message with pure FIPS 205 `slh-sign`, an empty context
- * string and the deterministic variant (`opt_rand = pk_seed`). Matches the
- * Rust SDK's `sign` byte-for-byte.
+ * string and the hedged variant (`opt_rand` drawn from the platform CSPRNG),
+ * the FIPS 205 default. Signatures differ between calls but all verify.
+ * Matches the Rust SDK's `sign`.
  *
  * Note the argument order follows the Rust SDK (`sign(sk, msg)`), not noble's
  * `sign(msg, sk)`.
@@ -155,28 +158,29 @@ export function getPublicKey(secretKey) {
 export function sign(secretKey, msg) {
   checkSigningKey(secretKey);
   checkBytes(msg, MSG_LEN, 'message');
-  return slh_dsa_sha2_128s.sign(msg, secretKey, { ...PURE_EMPTY_CONTEXT, extraEntropy: false });
-}
-
-/**
- * Signs a 32-byte message with pure FIPS 205 `slh-sign`, an empty context
- * string and the hedged variant (`opt_rand` drawn from the platform CSPRNG).
- * Signatures differ between calls but all verify.
- *
- * @param {Uint8Array} secretKey 64-byte signing key
- * @param {Uint8Array} msg 32-byte message (usually a digest)
- * @returns {Uint8Array} 7856-byte signature
- * @throws {SlhDsaError} `INVALID_TYPE`, `INVALID_LENGTH` or `INCONSISTENT_SIGNING_KEY`
- */
-export function signHedged(secretKey, msg) {
-  checkSigningKey(secretKey);
-  checkBytes(msg, MSG_LEN, 'message');
   const addrnd = randomBytes(N);
   try {
     return slh_dsa_sha2_128s.sign(msg, secretKey, { ...PURE_EMPTY_CONTEXT, extraEntropy: addrnd });
   } finally {
     addrnd.fill(0);
   }
+}
+
+/**
+ * Signs a 32-byte message with pure FIPS 205 `slh-sign`, an empty context
+ * string and the deterministic variant (`opt_rand = pk_seed`). The same key
+ * and message always give the same signature, byte-for-byte identical to the
+ * Rust SDK's `sign_deterministic`; prefer `sign` in production.
+ *
+ * @param {Uint8Array} secretKey 64-byte signing key
+ * @param {Uint8Array} msg 32-byte message (usually a digest)
+ * @returns {Uint8Array} 7856-byte signature
+ * @throws {SlhDsaError} `INVALID_TYPE`, `INVALID_LENGTH` or `INCONSISTENT_SIGNING_KEY`
+ */
+export function signDeterministic(secretKey, msg) {
+  checkSigningKey(secretKey);
+  checkBytes(msg, MSG_LEN, 'message');
+  return slh_dsa_sha2_128s.sign(msg, secretKey, { ...PURE_EMPTY_CONTEXT, extraEntropy: false });
 }
 
 /**

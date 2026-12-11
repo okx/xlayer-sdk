@@ -27,7 +27,7 @@ import {
   SEED_LEN,
   SIG_LEN,
   sign,
-  signHedged,
+  signDeterministic,
   SK_LEN,
   SLH_DSA_PRECOMPILE_ADDRESS_HEX,
   SLH_DSA_PRECOMPILE_GAS,
@@ -44,7 +44,7 @@ const testMsg = () => Uint8Array.from({ length: MSG_LEN }, (_, i) => 0xa0 + i);
 
 // SLH-DSA-SHA2-128s signing is slow, so share one deterministic signature.
 const { secretKey: sk, publicKey: pk } = keygenFromSeed(testSeed());
-const sig = sign(sk, testMsg());
+const sig = signDeterministic(sk, testMsg());
 
 const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const flip = (bytes, pos, mask = 0x01) => {
@@ -141,7 +141,8 @@ describe('sign / verify', () => {
   });
 
   test('deterministic signing is reproducible', () => {
-    assert.deepEqual(sign(sk, testMsg()), sig);
+    assert.deepEqual(signDeterministic(sk, testMsg()), sig);
+    assert.deepEqual(signDeterministic(keygenFromSeed(testSeed()).secretKey, testMsg()), sig);
   });
 
   test('matches the Rust SDK regression digest', () => {
@@ -159,9 +160,9 @@ describe('sign / verify', () => {
     assert.equal(verify(pk, testMsg(), withCtx), false);
   });
 
-  test('hedged signing verifies and is randomized', () => {
-    const s1 = signHedged(sk, testMsg());
-    const s2 = signHedged(sk, testMsg());
+  test('default signing is hedged: randomized, and every signature verifies', () => {
+    const s1 = sign(sk, testMsg());
+    const s2 = sign(sk, testMsg());
     assert.notDeepEqual(s1, s2);
     assert.notDeepEqual(s1, sig);
     assert.equal(verify(pk, testMsg(), s1), true);
@@ -201,7 +202,7 @@ describe('sign / verify', () => {
     assertSdkError(() => sign(sk, new Uint8Array(31)), ErrorCode.INVALID_LENGTH, lenErr('message', MSG_LEN, 31));
     assertSdkError(() => sign(sk.subarray(0, 63), testMsg()), ErrorCode.INVALID_LENGTH,
       lenErr('signing key', SK_LEN, 63));
-    assertSdkError(() => signHedged(sk, new Uint8Array(0)), ErrorCode.INVALID_LENGTH, lenErr('message', MSG_LEN, 0));
+    assertSdkError(() => signDeterministic(sk, new Uint8Array(0)), ErrorCode.INVALID_LENGTH, lenErr('message', MSG_LEN, 0));
     assertSdkError(() => verify(toHex(pk), testMsg(), sig), ErrorCode.INVALID_TYPE);
     assertSdkError(() => sign(sk, null), ErrorCode.INVALID_TYPE);
   });
@@ -209,7 +210,7 @@ describe('sign / verify', () => {
   test('inconsistent signing key is rejected before signing', () => {
     const corrupted = flip(sk, SK_LEN - 1); // pk_root no longer matches the seeds
     assertSdkError(() => sign(corrupted, testMsg()), ErrorCode.INCONSISTENT_SIGNING_KEY);
-    assertSdkError(() => signHedged(corrupted, testMsg()), ErrorCode.INCONSISTENT_SIGNING_KEY);
+    assertSdkError(() => signDeterministic(corrupted, testMsg()), ErrorCode.INCONSISTENT_SIGNING_KEY);
     assertSdkError(() => getPublicKey(corrupted), ErrorCode.INCONSISTENT_SIGNING_KEY);
   });
 
@@ -217,7 +218,7 @@ describe('sign / verify', () => {
     const skCopy = sk.slice();
     const msg = testMsg();
     sign(skCopy, msg);
-    signHedged(skCopy, msg);
+    signDeterministic(skCopy, msg);
     getPublicKey(skCopy);
     assert.deepEqual(skCopy, sk);
     assert.deepEqual(msg, testMsg());
