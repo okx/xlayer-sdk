@@ -23,7 +23,7 @@ verification results match the precompile byte-for-byte.
 | Input | `pk(1952) \|\| sig(3309) \|\| msg`, `5261 + len(msg)` bytes (`MIN_INPUT_LEN = 5261`) |
 | Message | any length (a 32-byte digest is recommended) |
 | Output | 32-byte word: `0x..01` valid, `0x..00` invalid |
-| Gas | `9000 + 6 × ceil(len(msg) / 32)` (`BASE_GAS`, `GAS_PER_WORD`, `estimate_gas`; not final) |
+| Gas | `9000 + 6 × ceil(len(msg) / 32)` (`BASE_GAS`, `GAS_PER_WORD`, `estimate_gas`; not final); see [Why this gas cost](#why-this-gas-cost) |
 | Scheme | pure FIPS 204 `ML-DSA.Verify`, empty context string |
 
 Note the field order `pk || sig || msg` differs from the SLH-DSA precompile
@@ -31,6 +31,31 @@ Note the field order `pk || sig || msg` differs from the SLH-DSA precompile
 
 Constants: `PK_LEN = 1952`, `SK_LEN = 4032`, `SIG_LEN = 3309`, `SEED_LEN = 32`,
 `MIN_INPUT_LEN = 5261`, `OUTPUT_LEN = 32`, `BASE_GAS = 9000`, `GAS_PER_WORD = 6`.
+
+## Why this gas cost
+
+The precompile charges **`9000 + 6 × ceil(len(msg) / 32)`** gas per call,
+regardless of whether the signature is valid. A 32-byte digest costs 9006.
+
+> **Not final.** These values come from the chain-side precompile spec
+> (XLOP-1339). There is no published benchmark behind them yet, unlike the
+> SLH-DSA precompile's [`ecrecover`-relative price](../slh-dsa/README.md#why-this-gas-cost).
+> The schedule may change before activation. Read `BASE_GAS` / `GAS_PER_WORD`
+> from this crate rather than hardcoding them.
+
+- **Base cost.** Most of the work in `ML-DSA.Verify` does not depend on the
+  message: decoding the 1952-byte public key and the 3309-byte signature,
+  expanding the matrix `A` from `rho`, the NTT-domain products, and the norm
+  and hint checks. `BASE_GAS = 9000` covers all of that.
+- **Per-word cost.** The message is absorbed only once, by SHAKE256 when
+  computing `μ = H(tr || M')`, so the extra cost grows linearly with its
+  length. `GAS_PER_WORD = 6` per 32-byte word equals the EVM's per-word
+  `KECCAK256` charge.
+- **Metered, not flat.** Unlike the SLH-DSA precompile (fixed 7920-byte input),
+  the message here has any length, so a flat price would under-charge long
+  messages. Hash large data first and sign the 32-byte digest.
+- **Never reverts.** As with SLH-DSA, running out of gas is the only failure
+  mode, so forward at least `estimate_gas(len(msg))` gas.
 
 ## API
 
@@ -99,6 +124,42 @@ fn main() -> Result<(), xlayer_ml_dsa::Error> {
     assert!(decode_output(&result)?);
     Ok(())
 }
+```
+
+### Sign and verify with a private key
+
+`examples/sign_verify.rs` wraps `libcrux-ml-dsa` (pure FIPS 204, empty
+context) in two hex-based helpers you can copy into an application. Unlike
+SLH-DSA, an ML-DSA signing key does not contain its public key, so importing
+the 4032-byte key needs the public key as well:
+
+```rust
+use xlayer_ml_dsa::{Error, Signature, SigningKey, VerifyingKey};
+
+/// Sign a message with a hex private key (4032-byte signing key plus its public key).
+fn sign_with_private_key(private_key_hex: &str, public_key_hex: &str, msg: &[u8]) -> Result<Signature, Error> {
+    let pk = VerifyingKey::from_hex(public_key_hex)?;
+    SigningKey::from_hex(private_key_hex, &pk)?.sign(msg) // hedged
+}
+
+/// Verify a hex signature with a hex public key (same check as the precompile).
+fn verify_signature(public_key_hex: &str, msg: &[u8], signature_hex: &str) -> Result<bool, Error> {
+    let pk = VerifyingKey::from_hex(public_key_hex)?;
+    Ok(pk.verify(msg, &Signature::from_hex(signature_hex)?))
+}
+```
+
+The example also accepts the 32-byte key generation seed `ξ` as the private
+key (then no public key is needed); `keygen` stores the seed. It doubles as a
+small CLI:
+
+```sh
+cargo run --example sign_verify                                  # in-memory demo
+cargo run --example sign_verify -- keygen seed.hex               # private key seed -> seed.hex (0600), prints public key
+export ML_DSA_PRIVATE_KEY="$(cat seed.hex)"                      # private key only via env var, never argv
+cargo run --example sign_verify -- sign <MSG_HEX> sig.hex        # writes signature hex (message: any length)
+cargo run --example sign_verify -- sign <MSG_HEX> sig.hex <PK_HEX>   # when ML_DSA_PRIVATE_KEY is a 4032-byte key
+cargo run --example sign_verify -- verify <PK_HEX> <MSG_HEX> sig.hex # prints valid / invalid
 ```
 
 ### eth_call
