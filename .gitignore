@@ -10,3 +10,4 @@ address/java/.vscode
 address/java/target
 ml-dsa/rust/target
 slh-dsa/rust/target
+slh-dsa/js/node_modules

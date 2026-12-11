@@ -1,0 +1,38 @@
+{
+  "name": "xlayer-slh-dsa",
+  "version": "0.1.0",
+  "description": "SLH-DSA-SHA2-128s (FIPS 205) key generation, signing and verification for the XLayer SLH-DSA verifier precompile",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "test": "node --test test/sdk.test.js test/cross-rust.test.js",
+    "vectors": "node scripts/gen-vectors.mjs ../vectors/js.json",
+    "cross-verify": "sh ../scripts/cross-verify.sh"
+  },
+  "keywords": [
+    "xlayer",
+    "slh-dsa",
+    "fips205",
+    "post-quantum",
+    "signature"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  }
+}
