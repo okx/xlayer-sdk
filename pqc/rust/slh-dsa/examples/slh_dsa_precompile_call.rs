@@ -34,7 +34,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // 2. The precompile verifies a 32-byte message, typically a digest.
     let msg: [u8; 32] = Sha256::digest(b"hello xlayer").into();
-    let sig = sign(&sk, &msg);
+    let sig = sign(&sk, &msg)?;
 
     // 3. Calldata for the precompile: pk(32) || msg(32) || sig(7856).
     let calldata = encode_verify_input(&pk, &msg, &sig);

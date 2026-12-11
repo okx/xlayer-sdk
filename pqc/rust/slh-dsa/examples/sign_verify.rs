@@ -54,10 +54,10 @@ fn load_private_key(private_key_hex: &str) -> Result<SigningKey, Error> {
 }
 
 /// Signs a 32-byte message with a hex private key.
-/// Pure FIPS 205 `slh-sign`, empty context, deterministic.
+/// Pure FIPS 205 `slh-sign`, empty context, hedged (randomized).
 fn sign_with_private_key(private_key_hex: &str, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
     let sk = load_private_key(private_key_hex)?;
-    Ok(sk.sign(msg))
+    sk.sign(msg)
 }
 
 /// Verifies a hex signature over a 32-byte message with a hex public key.
