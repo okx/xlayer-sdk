@@ -1,30 +1,45 @@
 {
   "name": "xlayer-pqc",
   "version": "0.1.0",
-  "description": "Post-quantum signatures for the XLayer verifier precompiles: SLH-DSA-SHA2-128s (FIPS 205)",
+  "description": "Post-quantum signatures for the XLayer verifier precompiles: SLH-DSA-SHA2-128s (FIPS 205) and ML-DSA-65 (FIPS 204)",
   "type": "module",
   "exports": {
     "./slh-dsa": {
       "types": "./slh-dsa/index.d.ts",
       "default": "./slh-dsa/index.js"
+    },
+    "./ml-dsa": {
+      "types": "./ml-dsa/index.d.ts",
+      "default": "./ml-dsa/index.js"
     }
   },
   "files": [
     "slh-dsa/",
+    "ml-dsa/index.js",
+    "ml-dsa/index.d.ts",
+    "ml-dsa/pkg/xlayer_ml_dsa_wasm.js",
+    "ml-dsa/pkg/xlayer_ml_dsa_wasm_bg.wasm",
     "README.md"
   ],
   "engines": {
     "node": ">=20.19.0"
   },
   "scripts": {
-    "test": "node --test test/slh-dsa.test.js test/exports.test.js"
+    "build:ml-dsa": "sh ml-dsa/wasm/build.sh",
+    "test": "node --test test/slh-dsa.test.js test/ml-dsa.test.js test/ml-dsa-kat.test.js test/ml-dsa-init.test.js test/exports.test.js",
+    "test:slh-dsa": "node --test test/slh-dsa.test.js",
+    "test:ml-dsa": "node --test test/ml-dsa.test.js test/ml-dsa-kat.test.js test/ml-dsa-init.test.js",
+    "prepack": "npm run build:ml-dsa"
   },
   "keywords": [
     "xlayer",
     "post-quantum",
     "slh-dsa",
     "fips205",
-    "signature"
+    "signature",
+    "ml-dsa",
+    "fips204",
+    "wasm"
   ],
   "license": "MIT OR Apache-2.0",
   "dependencies": {

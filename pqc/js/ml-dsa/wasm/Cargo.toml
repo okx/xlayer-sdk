@@ -2,9 +2,9 @@
 name = "xlayer-ml-dsa-wasm"
 version = "0.1.0"
 edition = "2021"
-# Same MSRV as ../rust (needed by the pinned libcrux dependencies).
+# Same MSRV as pqc/rust/ml-dsa (needed by the pinned libcrux dependencies).
 rust-version = "1.94"
-description = "WebAssembly bindings of xlayer-ml-dsa (ML-DSA-65 for the XLayer precompile) for the JS SDK"
+description = "WebAssembly bindings of xlayer-ml-dsa (ML-DSA-65 for the XLayer precompile) for xlayer-pqc/ml-dsa"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -13,8 +13,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # All cryptography comes from the Rust SDK (libcrux-ml-dsa =0.0.12, portable).
-xlayer-ml-dsa = { path = "../rust" }
-# Must match the wasm-bindgen CLI version used by scripts/build.sh.
+xlayer-ml-dsa = { path = "../../../rust/ml-dsa" }
+# Must match the wasm-bindgen CLI version used by build.sh.
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 

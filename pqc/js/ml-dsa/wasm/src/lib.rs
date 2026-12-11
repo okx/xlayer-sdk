@@ -1,13 +1,15 @@
 //! WebAssembly bindings of [`xlayer_ml_dsa`] for the JS SDK.
 //!
 //! This crate contains no cryptography of its own: every call forwards to the
-//! Rust SDK in `../rust` (pinned `libcrux-ml-dsa =0.0.12`, portable backend),
-//! so the JS SDK produces and accepts exactly the same bytes. The public JS API
-//! is the wrapper in `../index.js`; these bindings are an implementation detail.
+//! Rust SDK in `pqc/rust/ml-dsa` (pinned `libcrux-ml-dsa =0.0.12`, portable
+//! backend), so the JS SDK produces and accepts exactly the same bytes. The
+//! public JS API is `xlayer-pqc/ml-dsa` (`../index.js`); these bindings are an
+//! implementation detail.
 //!
 //! Errors are thrown as JS `Error` objects with `name = "MlDsaError"` and a
 //! `code` property (plus `what` / `expected` / `actual` / `min` where they
-//! apply), mirroring the Rust [`xlayer_ml_dsa::Error`] variants.
+//! apply), mirroring the Rust [`xlayer_ml_dsa::Error`] variants; `index.js`
+//! rethrows them as `MlDsaError` instances.
 
 #![forbid(unsafe_code)]
 
@@ -32,19 +34,19 @@ fn to_js_error(err: sdk::Error) -> JsValue {
             set(&js, "what", what);
             set(&js, "expected", expected as f64);
             set(&js, "actual", actual as f64);
-            "InvalidLength"
+            "INVALID_LENGTH"
         }
         sdk::Error::InputTooShort { min, actual } => {
             set(&js, "min", min as f64);
             set(&js, "actual", actual as f64);
-            "InputTooShort"
+            "INPUT_TOO_SHORT"
         }
-        sdk::Error::InvalidHex => "InvalidHex",
-        sdk::Error::InconsistentSigningKey => "InconsistentSigningKey",
-        sdk::Error::Signing => "Signing",
-        sdk::Error::InvalidOutput => "InvalidOutput",
-        sdk::Error::Rng => "Rng",
-        _ => "Unknown",
+        sdk::Error::InvalidHex => "INVALID_HEX",
+        sdk::Error::InconsistentSigningKey => "INCONSISTENT_SIGNING_KEY",
+        sdk::Error::Signing => "SIGNING_FAILED",
+        sdk::Error::InvalidOutput => "INVALID_OUTPUT",
+        sdk::Error::Rng => "RNG_FAILURE",
+        _ => "UNKNOWN",
     };
     set(&js, "code", code);
     js.into()

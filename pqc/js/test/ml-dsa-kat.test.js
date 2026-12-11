@@ -1,7 +1,8 @@
-// Known-answer tests against public ML-DSA-65 vectors.
+// Known-answer tests for xlayer-pqc/ml-dsa against public ML-DSA-65 vectors.
+// Needs the WebAssembly build: `npm run build:ml-dsa`.
 //
 // PUBLIC TEST VECTORS — NOT SECRETS. Shared with the Rust SDK:
-// ../../rust/tests/vectors/ (NIST ACVP-Server ML-DSA FIPS204 keyGen / sigGen /
+// ../../rust/ml-dsa/tests/vectors/ (NIST ACVP-Server ML-DSA FIPS204 keyGen / sigGen /
 // sigVer ML-DSA-65 subsets and C2SP Wycheproof mldsa_65_verify_test; each file
 // records its source URL and the SHA-256 of the original download).
 //
@@ -9,24 +10,25 @@
 // precompile verifies): empty-context vectors must give the expected result,
 // and every signature made with a non-empty context must be rejected.
 
-import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { before, test } from 'node:test';
 
 import {
-  SigningKey,
   encodeVerifyInput,
+  ErrorCode,
   fromHex,
   init,
-  isMlDsaError,
   keygenFromSeed,
+  MlDsaError,
+  SigningKey,
   toHex,
   verify,
   verifyInput,
-} from '../index.js';
+} from '../ml-dsa/index.js';
 
 const load = (name) =>
-  JSON.parse(readFileSync(new URL(`../../rust/tests/vectors/${name}`, import.meta.url), 'utf8'));
+  JSON.parse(readFileSync(new URL(`../../rust/ml-dsa/tests/vectors/${name}`, import.meta.url), 'utf8'));
 
 before(() => init());
 
@@ -105,7 +107,7 @@ test('Wycheproof mldsa_65_verify (210 vectors)', () => {
         got = verify(pk, msg, sig);
       } catch (err) {
         // Wrong-length keys / signatures are typed errors, i.e. invalid.
-        assert.ok(isMlDsaError(err) && err.code === 'InvalidLength', `tcId ${t.tcId}`);
+        assert.ok(err instanceof MlDsaError && err.code === ErrorCode.INVALID_LENGTH, `tcId ${t.tcId}`);
         got = false;
       }
       if (t.ctx === undefined || t.ctx === '') {

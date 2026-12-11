@@ -1,52 +1,55 @@
-// Behavioural tests for the public JS API.
+// Behavioural tests for xlayer-pqc/ml-dsa; mirrors ../../rust/ml-dsa/tests/sdk.rs.
 //
+// Needs the WebAssembly build: `npm run build:ml-dsa`.
 // All seeds in this file are TEST-ONLY fixtures, never use them for real keys.
 
-import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { before, test } from 'node:test';
 import { inspect } from 'node:util';
 
-import * as sdk from '../index.js';
+import * as sdk from '../ml-dsa/index.js';
 import {
   BASE_GAS,
-  GAS_PER_WORD,
-  MIN_INPUT_LEN,
-  ML_DSA_PRECOMPILE_ADDRESS,
-  OUTPUT_LEN,
-  PK_LEN,
-  SEED_LEN,
-  SIG_LEN,
-  SK_LEN,
-  SigningKey,
   decodeOutput,
   decodeVerifyInput,
   encodeOutput,
   encodeVerifyInput,
+  ErrorCode,
   estimateGas,
   ethCallRequest,
   fromHex,
-  generateKeyPair,
+  GAS_PER_WORD,
+  generate,
   init,
-  isMlDsaError,
   keygenFromSeed,
+  MIN_INPUT_LEN,
+  ML_DSA_PRECOMPILE_ADDRESS_HEX,
+  MlDsaError,
+  OUTPUT_LEN,
+  PK_LEN,
+  precompileAddress,
+  SEED_LEN,
+  SIG_LEN,
   sign,
   signDeterministic,
+  SigningKey,
+  SK_LEN,
   toHex,
   verify,
   verifyInput,
-  wasmConstants,
-} from '../index.js';
+} from '../ml-dsa/index.js';
+import { constants as wasmConstants } from '../ml-dsa/pkg/xlayer_ml_dsa_wasm.js';
 
 /** TEST-ONLY seed: bytes 0x00..0x1f. */
 const testSeed = () => Uint8Array.from({ length: SEED_LEN }, (_, i) => i);
-/** TEST-ONLY message: bytes 0xa0..0xbf. */
+/** TEST-ONLY message: bytes 0xa0..0xbf (a 32-byte "digest"). */
 const testMsg = () => Uint8Array.from({ length: 32 }, (_, i) => 0xa0 + i);
 
 let f;
 
 function mlDsaError(code, extra = {}) {
   return (err) => {
-    assert.ok(isMlDsaError(err), String(err));
+    assert.ok(err instanceof MlDsaError, String(err));
     assert.equal(err.code, code);
     for (const [k, v] of Object.entries(extra)) assert.equal(err[k], v, k);
     return true;
@@ -70,13 +73,18 @@ test('constants match the Rust SDK', () => {
     OUTPUT_LEN,
     BASE_GAS,
     GAS_PER_WORD,
-    ML_DSA_PRECOMPILE_ADDRESS,
+    ML_DSA_PRECOMPILE_ADDRESS: ML_DSA_PRECOMPILE_ADDRESS_HEX,
   });
   assert.deepEqual(
     [PK_LEN, SK_LEN, SIG_LEN, SEED_LEN, MIN_INPUT_LEN, OUTPUT_LEN, BASE_GAS, GAS_PER_WORD],
     [1952, 4032, 3309, 32, 5261, 32, 9000, 6],
   );
-  assert.equal(ML_DSA_PRECOMPILE_ADDRESS, '0x786c617965720000000000000000000000000100');
+  assert.equal(ML_DSA_PRECOMPILE_ADDRESS_HEX, '0x786c617965720000000000000000000000000100');
+  const addr = precompileAddress();
+  assert.equal(addr.length, 20);
+  assert.equal(new TextDecoder().decode(addr.subarray(0, 6)), 'xlayer');
+  addr[0] = 0;
+  assert.equal(precompileAddress()[0], 0x78, 'fresh copy');
 });
 
 test('keygen is deterministic', () => {
@@ -98,14 +106,14 @@ test('keygen rejects a wrong seed length', () => {
   for (const len of [0, 1, 31, 33, 48]) {
     assert.throws(
       () => keygenFromSeed(new Uint8Array(len)),
-      mlDsaError('InvalidLength', { what: 'seed', expected: 32, actual: len }),
+      mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'seed', expected: 32, actual: len }),
     );
   }
 });
 
 test('generate uses fresh randomness', () => {
-  const a = generateKeyPair();
-  const b = generateKeyPair();
+  const a = generate();
+  const b = generate();
   assert.notDeepEqual(a.publicKey, b.publicKey);
   assert.deepEqual(a.signingKey.publicKey, a.publicKey);
   assert.notDeepEqual(SigningKey.generate().publicKey, a.publicKey);
@@ -147,6 +155,7 @@ test('tampering fails', () => {
     msg[i] ^= 1 << bit;
     assert.equal(verify(f.pk, msg, f.sig), false);
   }
+  // Commitment hash c~, response z and hint h.
   for (const pos of [0, 47, 48, 1000, 3000, SIG_LEN - 62, SIG_LEN - 1]) {
     const sig = f.sig.slice();
     sig[pos] ^= 1;
@@ -157,7 +166,8 @@ test('tampering fails', () => {
     pk[pos] ^= 0x80;
     assert.equal(verify(pk, testMsg(), f.sig), false, `pk flip ${pos}`);
   }
-  assert.equal(verify(keygenFromSeed(new Uint8Array(32).fill(0x55)).publicKey, testMsg(), f.sig), false);
+  const otherPk = keygenFromSeed(new Uint8Array(32).fill(0x55)).publicKey;
+  assert.equal(verify(otherPk, testMsg(), f.sig), false);
 });
 
 test('malformed signatures are invalid, not a crash', () => {
@@ -171,29 +181,34 @@ test('malformed signatures are invalid, not a crash', () => {
 test('wrong lengths are typed errors', () => {
   assert.throws(
     () => verify(f.pk.subarray(1), testMsg(), f.sig),
-    mlDsaError('InvalidLength', { what: 'public key', expected: PK_LEN, actual: PK_LEN - 1 }),
+    mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'public key', expected: PK_LEN, actual: PK_LEN - 1 }),
   );
   assert.throws(
     () => verify(f.pk, testMsg(), f.sig.subarray(1)),
-    mlDsaError('InvalidLength', { what: 'signature', expected: SIG_LEN, actual: SIG_LEN - 1 }),
+    mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signature', expected: SIG_LEN, actual: SIG_LEN - 1 }),
   );
   assert.throws(
     () => encodeVerifyInput(f.pk, new Uint8Array(SIG_LEN + 1), testMsg()),
-    mlDsaError('InvalidLength', { what: 'signature' }),
+    mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signature' }),
   );
   assert.throws(
     () => SigningKey.fromBytes(new Uint8Array(SK_LEN - 1), f.pk),
-    mlDsaError('InvalidLength', { what: 'signing key', expected: SK_LEN }),
+    mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'signing key', expected: SK_LEN }),
   );
 });
 
-test('non-Uint8Array input is a TypeError', () => {
-  assert.throws(() => verify(Array.from(f.pk), testMsg(), f.sig), TypeError);
-  assert.throws(() => f.sk.sign('hello'), TypeError);
-  assert.throws(() => keygenFromSeed(undefined), TypeError);
-  assert.throws(() => estimateGas(-1), RangeError);
-  assert.throws(() => estimateGas(1.5), RangeError);
-  assert.throws(() => encodeOutput(1), TypeError);
+test('wrong types are INVALID_TYPE', () => {
+  const invalidType = mlDsaError(ErrorCode.INVALID_TYPE);
+  assert.throws(() => verify(Array.from(f.pk), testMsg(), f.sig), invalidType);
+  assert.throws(() => f.sk.sign('hello'), invalidType);
+  assert.throws(() => sign(f.sk.toBytes(), testMsg()), invalidType);
+  assert.throws(() => keygenFromSeed(undefined), invalidType);
+  assert.throws(() => estimateGas(-1), invalidType);
+  assert.throws(() => estimateGas(1.5), invalidType);
+  assert.throws(() => estimateGas(2 ** 32), invalidType);
+  assert.throws(() => encodeOutput(1), invalidType);
+  assert.throws(() => decodeOutput(null), invalidType);
+  assert.throws(() => new SigningKey({}), invalidType);
   // Node Buffers are Uint8Arrays and are accepted.
   assert.ok(verify(Buffer.from(f.pk), Buffer.from(testMsg()), Buffer.from(f.sig)));
 });
@@ -202,26 +217,28 @@ test('signing key import checks the public key', () => {
   const bytes = f.sk.toBytes();
   const parsed = SigningKey.fromBytes(bytes, f.pk);
   assert.deepEqual(parsed.toBytes(), bytes);
+  assert.deepEqual(parsed.publicKey, f.pk);
   assert.deepEqual(parsed.signDeterministic(testMsg()), f.sig);
+  // rho (0..32) or tr (64..128) no longer matches the public key.
   for (const pos of [0, 31, 64, 127]) {
     const bad = bytes.slice();
     bad[pos] ^= 1;
-    assert.throws(() => SigningKey.fromBytes(bad, f.pk), mlDsaError('InconsistentSigningKey'));
+    assert.throws(() => SigningKey.fromBytes(bad, f.pk), mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY));
   }
   const otherPk = keygenFromSeed(new Uint8Array(32).fill(0x55)).publicKey;
-  assert.throws(() => SigningKey.fromBytes(bytes, otherPk), mlDsaError('InconsistentSigningKey'));
+  assert.throws(() => SigningKey.fromBytes(bytes, otherPk), mlDsaError(ErrorCode.INCONSISTENT_SIGNING_KEY));
 });
 
 test('free() releases the key and further use throws', () => {
   const { signingKey } = keygenFromSeed(testSeed());
   signingKey.free();
   signingKey.free(); // idempotent
-  assert.throws(() => signingKey.sign(testMsg()), mlDsaError('InvalidState'));
-  {
-    using k = SigningKey.fromSeed(testSeed());
-    assert.deepEqual(k.publicKey, f.pk);
-  }
-  assert.throws(() => new SigningKey({}), TypeError);
+  assert.throws(() => signingKey.sign(testMsg()), mlDsaError(ErrorCode.INVALID_STATE));
+  assert.throws(() => signingKey.publicKey, mlDsaError(ErrorCode.INVALID_STATE));
+  const k = SigningKey.fromSeed(testSeed());
+  assert.equal(typeof k[Symbol.dispose], 'function');
+  k[Symbol.dispose]();
+  assert.throws(() => k.toBytes(), mlDsaError(ErrorCode.INVALID_STATE));
 });
 
 test('string / JSON / inspect output contains no key material', () => {
@@ -237,9 +254,14 @@ test('hex helpers', () => {
   assert.deepEqual(fromHex('0xAAbb'), new Uint8Array([0xaa, 0xbb]));
   assert.deepEqual(fromHex('0Xab'), new Uint8Array([0xab]));
   assert.deepEqual(fromHex(''), new Uint8Array());
-  assert.throws(() => fromHex('abc'), mlDsaError('InvalidHex'));
-  assert.throws(() => fromHex('zz'), mlDsaError('InvalidHex'));
-  assert.deepEqual(fromHex(toHex(f.sig)), f.sig);
+  assert.throws(() => fromHex('abc'), mlDsaError(ErrorCode.INVALID_HEX));
+  assert.throws(() => fromHex('zz'), mlDsaError(ErrorCode.INVALID_HEX));
+  assert.throws(() => fromHex(12), mlDsaError(ErrorCode.INVALID_TYPE));
+  assert.throws(
+    () => fromHex('0x0011', 3, 'thing'),
+    mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'thing', expected: 3, actual: 2 }),
+  );
+  assert.deepEqual(fromHex(toHex(f.sig), SIG_LEN), f.sig);
 });
 
 test('calldata layout pk || sig || msg', () => {
@@ -265,7 +287,7 @@ test('calldata layout pk || sig || msg', () => {
   for (const len of [0, PK_LEN, MIN_INPUT_LEN - 1]) {
     assert.throws(
       () => verifyInput(new Uint8Array(len)),
-      mlDsaError('InputTooShort', { min: MIN_INPUT_LEN, actual: len }),
+      mlDsaError(ErrorCode.INPUT_TOO_SHORT, { min: MIN_INPUT_LEN, actual: len }),
     );
   }
   assert.equal(verifyInput(new Uint8Array(MIN_INPUT_LEN)), false);
@@ -287,33 +309,35 @@ test('output word', () => {
   assert.equal(decodeOutput(toHex(valid)), true);
   const two = new Uint8Array(32);
   two[31] = 2;
-  assert.throws(() => decodeOutput(two), mlDsaError('InvalidOutput'));
+  assert.throws(() => decodeOutput(two), mlDsaError(ErrorCode.INVALID_OUTPUT));
+  const high = valid.slice();
+  high[0] = 1;
+  assert.throws(() => decodeOutput(high), mlDsaError(ErrorCode.INVALID_OUTPUT));
   for (const len of [0, 31, 33]) {
     assert.throws(
       () => decodeOutput(new Uint8Array(len)),
-      mlDsaError('InvalidLength', { what: 'precompile output', expected: 32, actual: len }),
+      mlDsaError(ErrorCode.INVALID_LENGTH, { what: 'precompile output', expected: 32, actual: len }),
     );
   }
-  assert.throws(() => decodeOutput('0x'), mlDsaError('InvalidLength'));
+  assert.throws(() => decodeOutput('0x'), mlDsaError(ErrorCode.INVALID_LENGTH));
+  assert.throws(() => decodeOutput('0xzz'), mlDsaError(ErrorCode.INVALID_HEX));
 });
 
 test('eth_call request', () => {
   const data = encodeVerifyInput(f.pk, f.sig, testMsg());
-  const req = ethCallRequest(data);
-  assert.deepEqual(req, {
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'eth_call',
-    params: [{ to: ML_DSA_PRECOMPILE_ADDRESS, data: toHex(data) }, 'latest'],
-  });
+  assert.deepEqual(ethCallRequest(data), { to: ML_DSA_PRECOMPILE_ADDRESS_HEX, data: toHex(data) });
+  assert.throws(
+    () => ethCallRequest(data.subarray(0, MIN_INPUT_LEN - 1)),
+    mlDsaError(ErrorCode.INPUT_TOO_SHORT, { min: MIN_INPUT_LEN }),
+  );
 });
 
 test('public API surface', () => {
   assert.deepEqual(Object.keys(sdk).sort(), [
-    'BASE_GAS', 'GAS_PER_WORD', 'MIN_INPUT_LEN', 'ML_DSA_PRECOMPILE_ADDRESS', 'MlDsaError',
-    'OUTPUT_LEN', 'PK_LEN', 'SEED_LEN', 'SIG_LEN', 'SK_LEN', 'SigningKey', 'decodeOutput',
-    'decodeVerifyInput', 'encodeOutput', 'encodeVerifyInput', 'estimateGas', 'ethCallRequest',
-    'fromHex', 'generateKeyPair', 'init', 'isMlDsaError', 'keygenFromSeed', 'sign',
-    'signDeterministic', 'toHex', 'verify', 'verifyInput', 'wasmConstants',
+    'BASE_GAS', 'ErrorCode', 'GAS_PER_WORD', 'MIN_INPUT_LEN', 'ML_DSA_PRECOMPILE_ADDRESS_HEX',
+    'MlDsaError', 'OUTPUT_LEN', 'PK_LEN', 'SEED_LEN', 'SIG_LEN', 'SK_LEN', 'SigningKey',
+    'decodeOutput', 'decodeVerifyInput', 'encodeOutput', 'encodeVerifyInput', 'estimateGas',
+    'ethCallRequest', 'fromHex', 'generate', 'init', 'keygenFromSeed', 'precompileAddress',
+    'sign', 'signDeterministic', 'toHex', 'verify', 'verifyInput',
   ]);
 });
