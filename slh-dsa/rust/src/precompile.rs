@@ -15,9 +15,9 @@ pub const SLH_DSA_PRECOMPILE_ADDRESS: [u8; 20] = [
 /// [`SLH_DSA_PRECOMPILE_ADDRESS`] as a `0x`-prefixed hex string.
 pub const SLH_DSA_PRECOMPILE_ADDRESS_HEX: &str = "0x786c617965720000000000000000000000000101";
 
-/// Flat gas cost charged by the precompile. Note: not benchmarked yet and may
-/// change on chain.
-pub const SLH_DSA_PRECOMPILE_GAS: u64 = 60_000;
+/// Flat gas cost charged by the precompile on every call. Calibrated against
+/// `ecrecover` with a ~1.6x margin (see the README); may still change on chain.
+pub const SLH_DSA_PRECOMPILE_GAS: u64 = 30_000;
 
 /// Length of the precompile input `pk || msg || sig`.
 pub const INPUT_LEN: usize = PK_LEN + MSG_LEN + SIG_LEN;

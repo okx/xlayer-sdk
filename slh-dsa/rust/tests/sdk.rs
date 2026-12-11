@@ -58,7 +58,7 @@ fn constants() {
     assert_eq!(SIG_LEN, 7856);
     assert_eq!(INPUT_LEN, 7920);
     assert_eq!(OUTPUT_LEN, 32);
-    assert_eq!(SLH_DSA_PRECOMPILE_GAS, 60_000);
+    assert_eq!(SLH_DSA_PRECOMPILE_GAS, 30_000);
     assert_eq!(
         format!("0x{}", hex::encode(SLH_DSA_PRECOMPILE_ADDRESS)),
         SLH_DSA_PRECOMPILE_ADDRESS_HEX

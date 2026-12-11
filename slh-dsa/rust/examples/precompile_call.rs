@@ -46,7 +46,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("message         : 0x{}", hex::encode(msg));
     println!("signature bytes : {}", sig.as_bytes().len());
     println!("calldata bytes  : {}", calldata.len());
-    println!("precompile      : {SLH_DSA_PRECOMPILE_ADDRESS_HEX} (gas {SLH_DSA_PRECOMPILE_GAS}, not benchmarked)");
+    println!("precompile      : {SLH_DSA_PRECOMPILE_ADDRESS_HEX} (gas {SLH_DSA_PRECOMPILE_GAS})");
 
     // 4. eth_call request body.
     let body = format!(

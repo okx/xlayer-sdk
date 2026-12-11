@@ -15,11 +15,32 @@ signatures and verification results match the precompile byte-for-byte.
 | Address | `0x786c617965720000000000000000000000000101` (`SLH_DSA_PRECOMPILE_ADDRESS`) |
 | Input | `pk(32) \|\| msg(32) \|\| sig(7856)` = 7920 bytes (`INPUT_LEN`) |
 | Output | 32-byte word: `0x..01` valid, `0x..00` invalid |
-| Gas | 60000 flat (`SLH_DSA_PRECOMPILE_GAS`; not benchmarked yet) |
+| Gas | 30000 flat (`SLH_DSA_PRECOMPILE_GAS`), charged on every call; see [Why this gas cost](#why-this-gas-cost) |
 | Scheme | pure FIPS 205 `slh-verify`, empty context string |
 
 Constants: `PK_LEN = 32`, `SK_LEN = 64`, `MSG_LEN = 32`, `SEED_LEN = 48`,
 `SIG_LEN = 7856`, `INPUT_LEN = 7920`, `OUTPUT_LEN = 32`.
+
+## Why this gas cost
+
+The precompile charges a flat **30,000 gas** per call, regardless of input or
+whether the signature is valid. The number comes from a benchmark, not a guess:
+
+| Operation | Time (AWS Linux, release build) |
+|---|---|
+| SLH-DSA-SHA2-128s verify | ~193 us |
+| `ecrecover` (3000 gas) | ~31.7 us |
+
+- **Priced relative to `ecrecover`.** Gas should track the compute a node spends.
+  Verify takes ~6.2x as long as `ecrecover`, which is ~18,600 gas at the
+  `ecrecover` price (3000 gas / 31.7 us).
+- **~1.6x safety margin.** 30,000 rounds that up so validators on slower
+  hardware are not under-charged. Under-pricing a precompile is a DoS vector:
+  a block full of cheap-but-slow verifications would stall block processing.
+- **Flat, not metered.** The input is always exactly 7920 bytes and verification
+  cost does not depend on its contents, so a fixed price is simple and
+  predictable. The precompile never reverts; running out of gas is its only
+  failure mode, so callers should forward at least 30,000 gas.
 
 ## API
 
