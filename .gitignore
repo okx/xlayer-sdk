@@ -8,4 +8,5 @@ address/java/build
 address/java/.idea
 address/java/.vscode
 address/java/target
+ml-dsa/rust/target
 slh-dsa/rust/target
