@@ -44,8 +44,8 @@ Rust SDK (`sign(secretKey, msg)`), not noble's (`sign(msg, secretKey)`).
 | `keygenFromSeed(seed48) -> { secretKey, publicKey }` | FIPS 205 `slh_keygen_internal` from `sk_seed(16) \|\| sk_prf(16) \|\| pk_seed(16)`; deterministic | `keygen_from_seed` |
 | `generate()` | random keypair from the platform CSPRNG | `generate` |
 | `getPublicKey(secretKey)` | public key of a 64-byte signing key, consistency-checked | `SigningKey::from_bytes` + `verifying_key` |
-| `sign(secretKey, msg32)` | pure `slh-sign`, empty context, deterministic variant | `sign` |
-| `signHedged(secretKey, msg32)` | pure `slh-sign`, empty context, hedged (randomized) variant | `sign_hedged` |
+| `sign(secretKey, msg32)` | pure `slh-sign`, empty context, **hedged** (16-byte `opt_rand` from the CSPRNG) | `sign` |
+| `signDeterministic(secretKey, msg32)` | pure `slh-sign`, empty context, deterministic (`opt_rand = pk_seed`) | `sign_deterministic` |
 | `verify(publicKey, msg32, sig) -> boolean` | pure `slh-verify`, empty context | `verify_bytes` |
 | `encodeVerifyInput(publicKey, msg, sig)` | 7920-byte precompile calldata | `encode_verify_input` |
 | `decodeVerifyInput(input)` / `verifyInput(input)` | split / locally verify calldata | `decode_verify_input` / `verify_input` |
@@ -61,11 +61,13 @@ throws for that.
 
 Security notes:
 
-- `sign`, `signHedged` and `getPublicKey` recompute the public key from the
+- `sign`, `signDeterministic` and `getPublicKey` recompute the public key from the
   seeds and reject a signing key whose embedded `pk_root` does not match, as
   the Rust SDK's `SigningKey::from_bytes` does. noble alone would sign with a
   bad key and produce signatures that never verify. The check costs one keygen
   (~120 ms) per call.
+- Hedged signing is the default, as in `xlayer-pqc/ml-dsa`. Use
+  `signDeterministic` for tests and reproducible output; both verify on chain.
 - The SDK zeroes its own temporary copies of seeds and randomness. JS cannot
   guarantee memory wiping; call `secretKey.fill(0)` when you no longer need a key.
 - Never hardcode or commit seeds or signing keys. Load the 48-byte seed (or
@@ -88,7 +90,7 @@ const { secretKey, publicKey } = generate();
 
 // sign a 32-byte digest
 const msg = new Uint8Array(createHash('sha256').update('hello xlayer').digest());
-const sig = sign(secretKey, msg);
+const sig = sign(secretKey, msg); // hedged; signDeterministic for reproducible output
 console.log(verify(publicKey, msg, sig)); // true
 
 // precompile calldata, sent via eth_call

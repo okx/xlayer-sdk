@@ -9,7 +9,7 @@ use slh_dsa::signature::{Signer, Verifier};
 use slh_dsa::Sha2_128s;
 use xlayer_slh_dsa::{
     decode_output, decode_verify_input, encode_output, encode_verify_input, generate,
-    keygen_from_seed, keygen_from_seed_slice, sign, sign_hedged, verify, verify_bytes,
+    keygen_from_seed, keygen_from_seed_slice, sign, sign_deterministic, verify, verify_bytes,
     verify_input, Error, Signature, SigningKey, VerifyingKey, INPUT_LEN, MSG_LEN, OUTPUT_LEN,
     PK_LEN, SEED_LEN, SIG_LEN, SK_LEN, SLH_DSA_PRECOMPILE_ADDRESS, SLH_DSA_PRECOMPILE_ADDRESS_HEX,
     SLH_DSA_PRECOMPILE_GAS,
@@ -36,7 +36,7 @@ fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| {
         let (sk, pk) = keygen_from_seed(&test_seed());
-        let sig = sign(&sk, &test_msg());
+        let sig = sign_deterministic(&sk, &test_msg());
         Fixture { sk, pk, sig }
     })
 }
@@ -117,8 +117,9 @@ fn sign_verify_round_trip() {
 #[test]
 fn deterministic_signing_is_reproducible() {
     let f = fixture();
-    assert_eq!(f.sk.sign(&test_msg()), f.sig);
-    assert_eq!(f.sk.try_sign(&test_msg()).unwrap(), f.sig);
+    assert_eq!(sign_deterministic(&f.sk, &test_msg()), f.sig);
+    assert_eq!(f.sk.sign_deterministic(&test_msg()), f.sig);
+    assert_eq!(f.sk.try_sign_deterministic(&test_msg()).unwrap(), f.sig);
 }
 
 #[test]
@@ -156,12 +157,16 @@ fn deterministic_signature_regression() {
 #[test]
 fn hedged_signing_verifies_and_is_randomized() {
     let f = fixture();
-    let s1 = sign_hedged(&f.sk, &test_msg()).unwrap();
-    let s2 = f.sk.sign_hedged(&test_msg()).unwrap();
+    // `sign` is hedged by default: every call gives a different signature.
+    let s1 = sign(&f.sk, &test_msg()).unwrap();
+    let s2 = f.sk.sign(&test_msg()).unwrap();
+    let s3 = f.sk.try_sign(&test_msg()).unwrap();
     assert_ne!(s1, s2);
+    assert_ne!(s1, s3);
     assert_ne!(s1, f.sig);
     assert!(verify(&f.pk, &test_msg(), &s1));
     assert!(verify(&f.pk, &test_msg(), &s2));
+    assert!(verify(&f.pk, &test_msg(), &s3));
 }
 
 #[test]
@@ -226,6 +231,10 @@ fn wrong_lengths_are_typed_errors() {
     assert_eq!(
         f.sk.try_sign(&[0u8; 31]).unwrap_err(),
         len_err("message", MSG_LEN, 31)
+    );
+    assert_eq!(
+        f.sk.try_sign_deterministic(&[0u8; 33]).unwrap_err(),
+        len_err("message", MSG_LEN, 33)
     );
     assert_eq!(
         Signature::from_bytes(&[]).unwrap_err(),

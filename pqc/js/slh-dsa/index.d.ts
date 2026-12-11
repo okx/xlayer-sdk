@@ -59,10 +59,10 @@ export declare function keygenFromSeed(seed: Uint8Array): KeyPair;
 export declare function generate(): KeyPair;
 /** Public key of a signing key; throws if the embedded public key does not match its seeds. */
 export declare function getPublicKey(secretKey: Uint8Array): Uint8Array;
-/** Pure `slh-sign`, empty context, deterministic variant. Same output as the Rust SDK's `sign`. */
+/** Pure `slh-sign`, empty context, hedged (randomized) variant: the recommended default. */
 export declare function sign(secretKey: Uint8Array, msg: Uint8Array): Uint8Array;
-/** Pure `slh-sign`, empty context, hedged (randomized) variant. */
-export declare function signHedged(secretKey: Uint8Array, msg: Uint8Array): Uint8Array;
+/** Pure `slh-sign`, empty context, deterministic variant. Same output as the Rust SDK's `sign_deterministic`. */
+export declare function signDeterministic(secretKey: Uint8Array, msg: Uint8Array): Uint8Array;
 /** Pure `slh-verify`, empty context; same check as the precompile. */
 export declare function verify(publicKey: Uint8Array, msg: Uint8Array, sig: Uint8Array): boolean;
 /** 7920-byte precompile calldata `pk || msg || sig`. */

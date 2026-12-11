@@ -2,8 +2,9 @@
 //!
 //! - [`keygen_from_seed`] / [`generate`] create a keypair.
 //! - [`sign`] produces a 7856-byte signature over a 32-byte message using pure
-//!   FIPS 205 `slh-sign` with an empty context string (deterministic variant);
-//!   [`sign_hedged`] is the hedged (randomized) variant.
+//!   FIPS 205 `slh-sign` with an empty context string and the hedged variant
+//!   (fresh randomness per signature); [`sign_deterministic`] is the
+//!   deterministic variant (`opt_rand = pk_seed`).
 //! - [`verify`] is pure FIPS 205 `slh-verify` with an empty context string.
 //! - [`encode_verify_input`] builds the precompile calldata and
 //!   [`decode_output`] reads the precompile's 32-byte result word.
@@ -13,7 +14,7 @@
 //!
 //! let (sk, pk) = generate()?;
 //! let msg = [0x42u8; 32]; // usually a 32-byte digest
-//! let sig = sign(&sk, &msg);
+//! let sig = sign(&sk, &msg)?;
 //! assert!(verify(&pk, &msg, &sig));
 //!
 //! let calldata = encode_verify_input(&pk, &msg, &sig);
@@ -112,21 +113,23 @@ pub fn generate() -> Result<(SigningKey, VerifyingKey), Error> {
 }
 
 /// Signs a 32-byte message with pure FIPS 205 `slh-sign`, an empty context
-/// string and the deterministic variant (`addrnd = pk_seed`).
-pub fn sign(sk: &SigningKey, msg: &[u8; MSG_LEN]) -> Signature {
-    sign_internal(sk, msg, None)
-}
-
-/// Signs a 32-byte message with pure FIPS 205 `slh-sign`, an empty context
-/// string and the hedged variant (`addrnd` drawn from the operating system
-/// CSPRNG). Signatures differ between calls but all verify.
+/// string and the hedged variant (`opt_rand` drawn from the operating system
+/// CSPRNG). Signatures differ between calls but all verify. This is the
+/// recommended default; [`sign_deterministic`] gives reproducible output.
 ///
 /// # Errors
 /// [`Error::Rng`] if the operating system random number generator fails.
-pub fn sign_hedged(sk: &SigningKey, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
-    let mut addrnd = Zeroizing::new([0u8; N]);
-    getrandom::fill(addrnd.as_mut()).map_err(|_| Error::Rng)?;
-    Ok(sign_internal(sk, msg, Some(&addrnd)))
+pub fn sign(sk: &SigningKey, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
+    let mut opt_rand = Zeroizing::new([0u8; N]);
+    getrandom::fill(opt_rand.as_mut()).map_err(|_| Error::Rng)?;
+    Ok(sign_internal(sk, msg, Some(&opt_rand)))
+}
+
+/// Signs a 32-byte message with pure FIPS 205 `slh-sign`, an empty context
+/// string and the deterministic variant (`opt_rand = pk_seed`). The same key
+/// and message always give the same signature; prefer [`sign`] in production.
+pub fn sign_deterministic(sk: &SigningKey, msg: &[u8; MSG_LEN]) -> Signature {
+    sign_internal(sk, msg, None)
 }
 
 /// Verifies a signature with pure FIPS 205 `slh-verify` and an empty context
@@ -281,24 +284,34 @@ impl SigningKey {
     }
 
     /// See [`sign`].
-    pub fn sign(&self, msg: &[u8; MSG_LEN]) -> Signature {
-        sign(self, msg)
-    }
-
-    /// See [`sign_hedged`].
     ///
     /// # Errors
     /// [`Error::Rng`] if the operating system random number generator fails.
-    pub fn sign_hedged(&self, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
-        sign_hedged(self, msg)
+    pub fn sign(&self, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
+        sign(self, msg)
     }
 
-    /// Deterministically signs a message of unchecked length. See [`sign`].
+    /// See [`sign_deterministic`].
+    pub fn sign_deterministic(&self, msg: &[u8; MSG_LEN]) -> Signature {
+        sign_deterministic(self, msg)
+    }
+
+    /// Hedged signature over a message of unchecked length. See [`sign`].
+    ///
+    /// # Errors
+    /// [`Error::InvalidLength`] if `msg` is not exactly [`MSG_LEN`] bytes,
+    /// [`Error::Rng`] if the operating system random number generator fails.
+    pub fn try_sign(&self, msg: &[u8]) -> Result<Signature, Error> {
+        sign(self, &message_from_slice(msg)?)
+    }
+
+    /// Deterministic signature over a message of unchecked length. See
+    /// [`sign_deterministic`].
     ///
     /// # Errors
     /// [`Error::InvalidLength`] if `msg` is not exactly [`MSG_LEN`] bytes.
-    pub fn try_sign(&self, msg: &[u8]) -> Result<Signature, Error> {
-        Ok(sign(self, &message_from_slice(msg)?))
+    pub fn try_sign_deterministic(&self, msg: &[u8]) -> Result<Signature, Error> {
+        Ok(sign_deterministic(self, &message_from_slice(msg)?))
     }
 }
 

@@ -49,8 +49,8 @@ whether the signature is valid. The number comes from a benchmark, not a guess:
 | `keygen_from_seed(&[u8; 48]) -> (SigningKey, VerifyingKey)` | FIPS 205 `slh_keygen_internal` from `sk_seed(16) \|\| sk_prf(16) \|\| pk_seed(16)`; deterministic |
 | `keygen_from_seed_slice(&[u8])` | same, returns `Error::InvalidLength` on a wrong seed length |
 | `generate()` | random keypair from the OS CSPRNG (`getrandom`) |
-| `sign(&sk, &[u8; 32]) -> Signature` | pure `slh-sign`, empty context, deterministic variant |
-| `sign_hedged(&sk, &[u8; 32])` | pure `slh-sign`, empty context, hedged (randomized) variant |
+| `sign(&sk, &[u8; 32]) -> Result<Signature>` | pure `slh-sign`, empty context, **hedged** (16-byte `opt_rand` from the OS CSPRNG) |
+| `sign_deterministic(&sk, &[u8; 32]) -> Signature` | pure `slh-sign`, empty context, deterministic (`opt_rand = pk_seed`) |
 | `verify(&pk, &[u8; 32], &sig) -> bool` | pure `slh-verify`, empty context |
 | `verify_bytes(&[u8], &[u8], &[u8]) -> Result<bool>` | `verify` on raw bytes with length checks |
 | `encode_verify_input(&pk, &msg, &sig) -> Vec<u8>` | 7920-byte precompile calldata |
@@ -66,6 +66,8 @@ Security properties:
   `Zeroizing` buffers. `Debug` for `SigningKey` prints only the public key.
 - `SigningKey::from_bytes` recomputes the public key from the seeds and rejects
   mismatching keys.
+- Hedged signing is the default, as in the ML-DSA SDK; use
+  `sign_deterministic` for tests and reproducible output. Both verify on chain.
 - Every bad input returns a typed `Error`; nothing panics on malformed input.
 - Never hardcode or commit seeds or signing keys. Store the 48-byte seed (or
   64-byte signing key) in a secret manager.
@@ -86,7 +88,7 @@ fn main() -> Result<(), xlayer_slh_dsa::Error> {
 
     // sign a 32-byte digest
     let msg = [0x42u8; 32];
-    let sig = sign(&sk, &msg);
+    let sig = sign(&sk, &msg)?; // hedged; `sign_deterministic` for reproducible output
     assert!(verify(&pk, &msg, &sig));
 
     // precompile calldata: send to SLH_DSA_PRECOMPILE_ADDRESS via eth_call
@@ -111,7 +113,7 @@ use xlayer_slh_dsa::{Error, Signature, SigningKey, VerifyingKey, MSG_LEN};
 
 /// Sign a 32-byte message with a hex private key (64-byte signing key).
 fn sign_with_private_key(private_key_hex: &str, msg: &[u8; MSG_LEN]) -> Result<Signature, Error> {
-    Ok(SigningKey::from_hex(private_key_hex)?.sign(msg))
+    SigningKey::from_hex(private_key_hex)?.sign(msg)
 }
 
 /// Verify a hex signature with a hex public key (same check as the precompile).
