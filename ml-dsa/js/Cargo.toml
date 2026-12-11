@@ -1,0 +1,28 @@
+[package]
+name = "xlayer-ml-dsa-wasm"
+version = "0.1.0"
+edition = "2021"
+# Same MSRV as ../rust (needed by the pinned libcrux dependencies).
+rust-version = "1.94"
+description = "WebAssembly bindings of xlayer-ml-dsa (ML-DSA-65 for the XLayer precompile) for the JS SDK"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# All cryptography comes from the Rust SDK (libcrux-ml-dsa =0.0.12, portable).
+xlayer-ml-dsa = { path = "../rust" }
+# Must match the wasm-bindgen CLI version used by scripts/build.sh.
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# OS CSPRNG on wasm32-unknown-unknown: crypto.getRandomValues (browsers, Node).
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
