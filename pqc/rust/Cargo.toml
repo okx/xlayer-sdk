@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["slh-dsa", "ml-dsa"]
+
+# Profiles only take effect at the workspace root.
+
+# SLH-DSA is hash heavy; unoptimized builds make tests and examples very slow.
+[profile.dev.package.slh-dsa]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+# ML-DSA is arithmetic and hash heavy; unoptimized builds make tests slow.
+[profile.dev.package.libcrux-ml-dsa]
+opt-level = 3
+
+[profile.dev.package.libcrux-sha3]
+opt-level = 3
