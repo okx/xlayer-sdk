@@ -14,28 +14,6 @@ subpath entry point of the `xlayer-pqc` package:
   `@noble/hashes` `2.4.0` (SHAKE256, already a dependency of noble).
 - TypeScript declarations included.
 
-## Activation
-
-Neither precompile is tied to a hardfork or a node build feature. Whether each
-one is callable is decided per block by the XLayer config precompile
-(`0x786c617965720000000000000000000000000000`): feature bit 3 enables ML-DSA
-and feature bit 4 enables SLH-DSA. The node reads this config only on XLayer
-devnet, testnet and mainnet.
-
-- While the config's global switch (bit 0) is off, the node applies its
-  legacy defaults, which enable both precompiles.
-- Once the global switch is on, each feature bit decides on its own. The
-  config owner can enable or disable either precompile at any time, so treat
-  availability as runtime state, not a constant.
-- While a precompile is disabled its address has no code: a call **succeeds
-  and returns empty data** instead of reverting. See
-  [Calling from a contract](#calling-from-a-contract).
-
-This describes the current chain-side implementation (XLayer `optimism`
-repository, branch `xl/dev-pq`). Confirm the node version deployed on your
-target network, and before relying on a precompile check that its `eth_call`
-example below returns a 32-byte word.
-
 ## Calling from a contract
 
 Neither precompile reverts on bad input: an invalid signature or a malformed
@@ -46,12 +24,12 @@ a contract must tell them apart:
 |---|---|---|
 | Valid signature | `true` | 32 bytes, `0x..01` |
 | Invalid signature or malformed input | `true` | 32 bytes, `0x..00` |
-| Precompile disabled at this block (see [Activation](#activation)) | `true` | empty |
+| Precompile not available on the network | `true` | empty |
 | Not enough gas forwarded | `false` | empty |
 
-Checking `success` alone accepts every signature while a precompile is
-disabled. Accept a signature only if the call succeeded, returned exactly
-32 bytes and the word equals 1:
+Checking `success` alone accepts every signature on a network where the
+precompile is not available. Accept a signature only if the call succeeded,
+returned exactly 32 bytes and the word equals 1:
 
 ```solidity
 address constant SLH_DSA_VERIFIER = 0x786C617965720000000000000000000000000101;
@@ -182,8 +160,8 @@ curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.j
 ```
 
 A `result` of `0x…01` means the chain accepted the JS signature. `0x…00` means
-it was rejected. An empty `0x` means the precompile is disabled at that block
-(see [Activation](#activation)).
+it was rejected. An empty `0x` means the precompile is not available on that
+network.
 
 # `xlayer-pqc/ml-dsa`
 
@@ -295,8 +273,8 @@ curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.j
 ```
 
 A `result` of `0x…01` means the chain accepted the signature. `0x…00` means it
-was rejected. An empty `0x` means the precompile is disabled at that block
-(see [Activation](#activation)).
+was rejected. An empty `0x` means the precompile is not available on that
+network.
 
 ## Development
 
