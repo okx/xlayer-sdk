@@ -271,8 +271,9 @@ export function encodeOutput(valid) {
  * @param {Uint8Array | string} output 32-byte word or its hex encoding
  * @returns {boolean}
  * @throws {SlhDsaError} `INVALID_LENGTH` if not exactly 32 bytes (e.g. the
- *   empty `0x` result of a failed call), `INVALID_HEX`, `INVALID_TYPE`, or
- *   `INVALID_OUTPUT` for any other 32-byte value
+ *   empty `0x` result of a disabled precompile or a failed call),
+ *   `INVALID_HEX`, `INVALID_TYPE`, or `INVALID_OUTPUT` for any other
+ *   32-byte value
  */
 export function decodeOutput(output) {
   const word = typeof output === 'string' ? fromHex(output, undefined, 'precompile output') : output;

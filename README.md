@@ -60,6 +60,10 @@ Both precompiles are available on **testnet** but not yet on **mainnet**, so
 every SDK above (Rust and JS, SLH-DSA and ML-DSA) can only be used on testnet
 for now.
 
+On a network where a precompile is not available, a call to its address
+succeeds with empty data instead of reverting. Read the "Calling from a
+contract" section of the SDK READMEs before calling them from a contract.
+
 Input format, gas and API are in each SDK's README. The workspace-level docs
 are [pqc/rust/README.md](./pqc/rust/README.md) and
 [pqc/js/README.md](./pqc/js/README.md).

@@ -21,6 +21,28 @@ signatures and verification results match the precompile byte-for-byte.
 Constants: `PK_LEN = 32`, `SK_LEN = 64`, `MSG_LEN = 32`, `SEED_LEN = 48`,
 `SIG_LEN = 7856`, `INPUT_LEN = 7920`, `OUTPUT_LEN = 32`.
 
+## Activation
+
+The precompile is not tied to a hardfork or a node build feature. Whether it
+is callable is decided per block by the XLayer config precompile
+(`0x786c617965720000000000000000000000000000`): feature bit 3 enables ML-DSA
+and feature bit 4 enables SLH-DSA (this precompile is bit 4). The node reads
+this config only on XLayer devnet, testnet and mainnet.
+
+- While the config's global switch (bit 0) is off, the node applies its
+  legacy defaults, which enable both precompiles.
+- Once the global switch is on, each feature bit decides on its own. The
+  config owner can enable or disable the precompile at any time, so treat
+  availability as runtime state, not a constant.
+- While the precompile is disabled its address has no code: a call
+  **succeeds and returns empty data** instead of reverting. See
+  [Calling from a contract](#calling-from-a-contract).
+
+This describes the current chain-side implementation (XLayer `optimism`
+repository, branch `xl/dev-pq`). Confirm the node version deployed on your
+target network, and before relying on it check that the
+[eth_call example](#eth_call) returns a 32-byte word.
+
 ## Why this gas cost
 
 The precompile charges a flat **30,000 gas** per call, regardless of input or
@@ -39,8 +61,10 @@ whether the signature is valid. The number comes from a benchmark, not a guess:
   a block full of cheap-but-slow verifications would stall block processing.
 - **Flat, not metered.** The input is always exactly 7920 bytes and verification
   cost does not depend on its contents, so a fixed price is simple and
-  predictable. The precompile never reverts; running out of gas is its only
-  failure mode, so callers should forward at least 30,000 gas.
+  predictable. The precompile never reverts: invalid input returns `0x..00`
+  and running out of gas is the only failing outcome, so callers should
+  forward at least 30,000 gas. A disabled precompile returns empty data
+  instead; see [Calling from a contract](#calling-from-a-contract).
 
 ## API
 
@@ -147,9 +171,42 @@ curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.j
 # {"jsonrpc":"2.0","id":1,"result":"0x0000000000000000000000000000000000000000000000000000000000000001"}
 ```
 
-Pass the hex-decoded `result` to `decode_output`. Smart contracts can call the
-precompile with `staticcall(gas, 0x786c617965720000000000000000000000000101, ...)`
-using the same 7920-byte input.
+Pass the hex-decoded `result` to `decode_output`. An empty `0x` result means
+the precompile is disabled at that block; `decode_output` reports it as
+`Error::InvalidLength`.
+
+## Calling from a contract
+
+The precompile never reverts on bad input: an invalid signature or a malformed
+input returns the `0x..00` word. A call still has four possible outcomes, and
+a contract must tell them apart:
+
+| Outcome | `success` | Return data |
+|---|---|---|
+| Valid signature | `true` | 32 bytes, `0x..01` |
+| Invalid signature or malformed input | `true` | 32 bytes, `0x..00` |
+| Precompile disabled at this block (see [Activation](#activation)) | `true` | empty |
+| Not enough gas forwarded | `false` | empty |
+
+Checking `success` alone accepts every signature while the precompile is
+disabled. Accept a signature only if the call succeeded, returned exactly
+32 bytes and the word equals 1:
+
+```solidity
+address constant SLH_DSA_VERIFIER = 0x786C617965720000000000000000000000000101;
+
+function verifySlhDsa(bytes32 pk, bytes32 digest, bytes memory sig) internal view returns (bool) {
+    (bool ok, bytes memory ret) = SLH_DSA_VERIFIER.staticcall(abi.encodePacked(pk, digest, sig));
+    return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
+}
+```
+
+- In assembly, check `returndatasize() == 32` before reading the result. With
+  `staticcall(gas(), addr, in, len, out, 32)` an empty return leaves the `out`
+  buffer unchanged, so `mload(out)` reads whatever was there before.
+- Compare the word with `1` exactly, not with `!= 0`.
+- Forward at least 30,000 gas. With less, the call fails with
+  `success = false`, which the check above treats as invalid.
 
 ## Development
 
