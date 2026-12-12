@@ -77,9 +77,8 @@ pub fn encode_output(valid: bool) -> [u8; OUTPUT_LEN] {
 ///
 /// # Errors
 /// [`Error::InvalidLength`] if `output` is not exactly [`OUTPUT_LEN`] bytes
-/// (e.g. the empty output of a call where the precompile is not available,
-/// or of a failed call),
-/// [`Error::InvalidOutput`] for any other 32-byte value.
+/// (e.g. empty output from a failed call), [`Error::InvalidOutput`] for any
+/// other 32-byte value.
 pub fn decode_output(output: &[u8]) -> Result<bool, Error> {
     let word: &[u8; OUTPUT_LEN] = output
         .try_into()

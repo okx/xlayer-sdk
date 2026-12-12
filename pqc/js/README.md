@@ -14,48 +14,6 @@ subpath entry point of the `xlayer-pqc` package:
   `@noble/hashes` `2.4.0` (SHAKE256, already a dependency of noble).
 - TypeScript declarations included.
 
-## Calling from a contract
-
-Neither precompile reverts on bad input: an invalid signature or a malformed
-input returns the `0x..00` word. A call still has four possible outcomes, and
-a contract must tell them apart:
-
-| Outcome | `success` | Return data |
-|---|---|---|
-| Valid signature | `true` | 32 bytes, `0x..01` |
-| Invalid signature or malformed input | `true` | 32 bytes, `0x..00` |
-| Precompile not available on the network | `true` | empty |
-| Not enough gas forwarded | `false` | empty |
-
-Checking `success` alone accepts every signature on a network where the
-precompile is not available. Accept a signature only if the call succeeded,
-returned exactly 32 bytes and the word equals 1:
-
-```solidity
-address constant SLH_DSA_VERIFIER = 0x786C617965720000000000000000000000000101;
-address constant ML_DSA_VERIFIER = 0x786C617965720000000000000000000000000100;
-
-function verifySlhDsa(bytes32 pk, bytes32 digest, bytes memory sig) internal view returns (bool) {
-    (bool ok, bytes memory ret) = SLH_DSA_VERIFIER.staticcall(abi.encodePacked(pk, digest, sig));
-    return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
-}
-
-function verifyMlDsa(bytes memory pk, bytes memory sig, bytes32 digest) internal view returns (bool) {
-    (bool ok, bytes memory ret) = ML_DSA_VERIFIER.staticcall(abi.encodePacked(pk, sig, digest));
-    return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
-}
-```
-
-- Note the different field orders: SLH-DSA takes `pk || msg || sig`, ML-DSA
-  takes `pk || sig || msg`.
-- In assembly, check `returndatasize() == 32` before reading the result. With
-  `staticcall(gas(), addr, in, len, out, 32)` an empty return leaves the `out`
-  buffer unchanged, so `mload(out)` reads whatever was there before.
-- Compare the word with `1` exactly, not with `!= 0`.
-- Forward enough gas: 30,000 for SLH-DSA, `estimateGas(msg.length)` for ML-DSA
-  (9006 for a 32-byte digest). With less, the call fails with
-  `success = false`, which the check above treats as invalid.
-
 # `xlayer-pqc/slh-dsa`
 
 SLH-DSA-SHA2-128s key generation, signing, verification and precompile calldata
@@ -143,10 +101,9 @@ const result = await provider.send('eth_call', [ethCallRequest(calldata), 'lates
 console.log(decodeOutput(result)); // true
 ```
 
-Smart contracts can call the precompile at
-`0x786c617965720000000000000000000000000101` with the same 7920-byte input and
-at least 30,000 gas; see [Calling from a contract](#calling-from-a-contract)
-for how to check the result.
+Smart contracts can call the precompile with
+`staticcall(gas, 0x786c617965720000000000000000000000000101, ...)` using the
+same 7920-byte input. Forward at least 30,000 gas.
 
 ### Verify against a node (e.g. devnet)
 
@@ -160,8 +117,8 @@ curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.j
 ```
 
 A `result` of `0x…01` means the chain accepted the JS signature. `0x…00` means
-it was rejected. An empty `0x` means the precompile is not available on that
-network.
+it was rejected. An empty `0x` usually means the precompile is not active on
+that node.
 
 # `xlayer-pqc/ml-dsa`
 
@@ -259,10 +216,9 @@ const result = await provider.send('eth_call', [ethCallRequest(calldata), 'lates
 console.log(decodeOutput(result)); // true
 ```
 
-Smart contracts can call the precompile at
-`0x786c617965720000000000000000000000000100` with the same `pk || sig || msg`
-input; see [Calling from a contract](#calling-from-a-contract) for how to
-check the result.
+Smart contracts can call the precompile with
+`staticcall(gas, 0x786c617965720000000000000000000000000100, ...)` using the
+same `pk || sig || msg` input.
 
 ### Verify against a node (e.g. devnet)
 
@@ -273,8 +229,8 @@ curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.j
 ```
 
 A `result` of `0x…01` means the chain accepted the signature. `0x…00` means it
-was rejected. An empty `0x` means the precompile is not available on that
-network.
+was rejected. An empty `0x` usually means the precompile is not active on that
+node.
 
 ## Development
 

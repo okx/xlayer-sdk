@@ -52,11 +52,8 @@ regardless of whether the signature is valid. A 32-byte digest costs 9006.
 - **Metered, not flat.** Unlike the SLH-DSA precompile (fixed 7920-byte input),
   the message here has any length, so a flat price would under-charge long
   messages. Hash large data first and sign the 32-byte digest.
-- **Never reverts.** As with SLH-DSA, invalid input returns `0x..00` and
-  running out of gas is the only failing outcome, so forward at least
-  `estimate_gas(len(msg))` gas. Where the precompile is not available, a
-  call returns empty data instead; see
-  [Calling from a contract](#calling-from-a-contract).
+- **Never reverts.** As with SLH-DSA, running out of gas is the only failure
+  mode, so forward at least `estimate_gas(len(msg))` gas.
 
 ## API
 
@@ -187,43 +184,10 @@ curl -s -X POST "$XLAYER_RPC_URL" -H 'Content-Type: application/json' -d @call.j
 # {"jsonrpc":"2.0","id":1,"result":"0x0000000000000000000000000000000000000000000000000000000000000001"}
 ```
 
-Pass the hex-decoded `result` to `decode_output`. An empty `0x` result means
-the precompile is not available on that network; `decode_output` reports it
-as `Error::InvalidLength`.
-
-## Calling from a contract
-
-The precompile never reverts on bad input: an invalid signature or a malformed
-input returns the `0x..00` word. A call still has four possible outcomes, and
-a contract must tell them apart:
-
-| Outcome | `success` | Return data |
-|---|---|---|
-| Valid signature | `true` | 32 bytes, `0x..01` |
-| Invalid signature or malformed input | `true` | 32 bytes, `0x..00` |
-| Precompile not available on the network | `true` | empty |
-| Not enough gas forwarded | `false` | empty |
-
-Checking `success` alone accepts every signature on a network where the
-precompile is not available. Accept a signature only if the call succeeded,
-returned exactly 32 bytes and the word equals 1:
-
-```solidity
-address constant ML_DSA_VERIFIER = 0x786C617965720000000000000000000000000100;
-
-function verifyMlDsa(bytes memory pk, bytes memory sig, bytes32 digest) internal view returns (bool) {
-    (bool ok, bytes memory ret) = ML_DSA_VERIFIER.staticcall(abi.encodePacked(pk, sig, digest));
-    return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
-}
-```
-
-- In assembly, check `returndatasize() == 32` before reading the result. With
-  `staticcall(gas(), addr, in, len, out, 32)` an empty return leaves the `out`
-  buffer unchanged, so `mload(out)` reads whatever was there before.
-- Compare the word with `1` exactly, not with `!= 0`.
-- Forward at least `estimate_gas(len(msg))` gas (9006 for a 32-byte digest).
-  With less, the call fails with `success = false`, which the check above
-  treats as invalid.
+Pass the hex-decoded `result` to `decode_output`. Smart contracts can call the
+precompile with `staticcall(gas, 0x786c617965720000000000000000000000000100, ...)`
+using the same `pk || sig || msg` input. This only works on a network where
+the precompile is enabled.
 
 ## Development
 
