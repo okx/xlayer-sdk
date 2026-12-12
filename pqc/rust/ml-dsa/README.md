@@ -11,8 +11,7 @@ implementation, the same code path as the precompile, so SDK signatures and
 verification results match the precompile byte-for-byte.
 
 > `libcrux-ml-dsa` is a pre-release and has not been independently audited.
-> Re-evaluate the pinned version before mainnet use. The precompile requires
-> the `xlayer-mldsa65` feature and the Karst hardfork.
+> Re-evaluate the pinned version before mainnet use.
 
 ## Precompile
 
