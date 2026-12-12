@@ -141,7 +141,7 @@ digests and run the NIST ACVP keyGen / sigGen / sigVer and Wycheproof vectors.
 
 Note the field order `pk || sig || msg` differs from SLH-DSA (`pk || msg || sig`).
 The precompile needs the `xlayer-mldsa65` feature and the Karst hardfork; it is
-not active on testnet or mainnet yet.
+active on testnet but not yet on mainnet.
 
 Constants: `PK_LEN = 1952`, `SK_LEN = 4032`, `SIG_LEN = 3309`, `SEED_LEN = 32`,
 `MIN_INPUT_LEN = 5261`, `OUTPUT_LEN = 32`, `BASE_GAS = 9000`, `GAS_PER_WORD = 6`.

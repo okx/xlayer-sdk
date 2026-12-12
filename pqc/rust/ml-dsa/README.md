@@ -12,8 +12,8 @@ verification results match the precompile byte-for-byte.
 
 > `libcrux-ml-dsa` is a pre-release and has not been independently audited.
 > Re-evaluate the pinned version before mainnet use. The precompile requires
-> the `xlayer-mldsa65` feature and the Karst hardfork; it is not yet active on
-> testnet or mainnet.
+> the `xlayer-mldsa65` feature and the Karst hardfork; it is active on testnet
+> but not yet on mainnet.
 
 ## Precompile
 
