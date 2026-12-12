@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  CI-only root project. The repository's Sonar job uses the shared Java Sonar
+  component, which runs Maven from the repository root
+  (`mvn ... install jacoco:report` and `sonar-maven-plugin:sonar`), so the
+  repository needs a root POM. This project builds nothing and is never
+  published; it only tells the scanner which sources to analyze. Each language
+  SDK keeps its own build (e.g. address/java/pom.xml, the pqc/rust Cargo
+  workspace, pqc/js/package.json).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.okcoin</groupId>
+  <artifactId>xlayer-sdk-sonar</artifactId>
+  <version>0.0.0</version>
+  <packaging>pom</packaging>
+  <name>xlayer-sdk-sonar</name>
+  <description>CI-only root project for the XLayer SDK Sonar analysis</description>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    <sonar.sources>pom.xml,pqc/rust/slh-dsa/src,pqc/rust/slh-dsa/examples,pqc/rust/ml-dsa/src,pqc/rust/ml-dsa/examples</sonar.sources>
+    <sonar.tests>pqc/rust/slh-dsa/tests,pqc/rust/ml-dsa/tests</sonar.tests>
+    <maven.install.skip>true</maven.install.skip>
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <!-- CI enables the enforcer explicitly with -Denforcer.skip=false. -->
+    <enforcer.skip>true</enforcer.skip>
+    <enforcer.fail>true</enforcer.fail>
+  </properties>
+
+  <build>
+    <plugins>
+      <!-- Resolves the `jacoco:report` goal the CI job runs; there is no Java code here. -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>0.8.12</version>
+      </plugin>
+      <!-- Applies the rules file CI passes via -Denforcer.rules.file (same wiring as address/java). -->
+      <plugin>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.5.0</version>
+        <dependencies>
+          <dependency>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>extra-enforcer-rules</artifactId>
+            <version>1.5.1</version>
+          </dependency>
+        </dependencies>
+        <configuration>
+          <skip>${enforcer.skip}</skip>
+          <rules>
+            <externalRules>
+              <location>${enforcer.rules.file}</location>
+            </externalRules>
+          </rules>
+          <fail>${enforcer.fail}</fail>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
